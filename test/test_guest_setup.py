@@ -171,6 +171,57 @@ def test_3_01a_messages_say_to_use_sudo(host):
     assert "use sudo" in result.stderr, result.stderr
 
 
+# Runs the completion function of the command in LINE (argument 1) and prints
+# the candidates. A trailing space in LINE means an empty last word. The script
+# loads the completion files by hand, because the lazy loader needs an
+# interactive shell.
+COMPLETE_SCRIPT = r"""
+source /usr/share/bash-completion/bash_completion
+source /usr/share/bash-completion/completions/quarry-guest
+line=$1
+read -r -a COMP_WORDS <<<"$line"
+[[ $line == *" " ]] && COMP_WORDS+=("")
+COMP_LINE=$line
+COMP_POINT=${#line}
+COMP_CWORD=$((${#COMP_WORDS[@]} - 1))
+COMPREPLY=()
+complete -p "${COMP_WORDS[0]}" &>/dev/null || source "/usr/share/bash-completion/completions/${COMP_WORDS[0]}"
+fn=$(complete -p "${COMP_WORDS[0]}" | sed -n 's/.*-F \([^ ]*\) .*/\1/p')
+"$fn" "${COMP_WORDS[0]}" "${COMP_WORDS[COMP_CWORD]}" "${COMP_WORDS[COMP_CWORD - 1]}"
+printf '%s\n' "${COMPREPLY[@]}"
+"""
+
+
+def complete(host, line):
+    out = host.check(f"bash -c {shlex.quote(COMPLETE_SCRIPT)} bash {shlex.quote(line)}").stdout
+    return out.split()
+
+
+@pytest.mark.parametrize("line, expected", [
+    ("quarry-guest st", ["start", "status", "stop"]),
+    ("quarry-guest create --", ["--base", "--data-size", "--memory", "--vcpus"]),
+    ("quarry-guest reset --", ["--base"]),
+    ("quarry-guest stop --", ["--timeout"]),
+    ("quarry-guest reset --base /etc/quarry/guest-n", ["/etc/quarry/guest-name"]),
+    ("sudo quarry-guest st", ["start", "status", "stop"]),
+    ("sudo quarry-guest reset --b", ["--base"]),
+])
+def test_3_01b_completion(host, line, expected):
+    assert sorted(complete(host, line)) == expected
+
+
+def test_3_01c_completion_matches_the_usage_text(host):
+    usage = host.check("/usr/sbin/quarry-guest --help").stdout
+    commands = set(re.findall(r"^  ([a-z]+)\b", usage, re.MULTILINE))
+    options = set(re.findall(r"--[a-z-]+", usage))
+    offered = set(complete(host, "quarry-guest ")) - {"help", "-h", "--help"}
+    assert offered == commands, (offered, commands)
+    offered_options = set()
+    for command in commands:
+        offered_options |= set(complete(host, f"quarry-guest {command} --"))
+    assert offered_options == options, (offered_options, options)
+
+
 def test_3_02_create(host, settings):
     host.check_sudo(f"quarry-guest create --base {BASE_DISK} --memory 1024 --vcpus 1 --data-size 2")
     status = host.check_sudo("quarry-guest status").stdout

@@ -48,6 +48,9 @@ The other points on this page are design intent, and nobody has tested them.
   domain. `start`, `stop`, `reset`, `snapshot`, and `status` do the rest. The
   domain has a fixed MAC address, and the `quarry` network gives it the fixed
   address `10.250.0.10`. The host resolves the guest name through `/etc/hosts`.
+  The command has a bash completion in
+  `/usr/share/bash-completion/completions/quarry-guest`, and it also works
+  after `sudo`. A test compares it with the usage text of the command.
   The defaults are 10 GiB of RAM, 6 vCPUs, and a 200 GiB data disk. The options
   `--memory`, `--vcpus`, and `--data-size` change them.
 - **No sharing at first.** Guests do not share downloads or sstate. Each guest

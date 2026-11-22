@@ -1,0 +1,31 @@
+# bash completion for quarry-guest. Keep the commands and options in step with
+# the usage text of /usr/sbin/quarry-guest. test_guest_setup.py compares them.
+_quarry_guest() {
+    local cur prev words cword opts
+    _init_completion || return
+
+    if ((cword == 1)); then
+        mapfile -t COMPREPLY < <(compgen -W "create start stop reset snapshot status help -h --help" -- "$cur")
+        return
+    fi
+
+    case $prev in
+        --base)
+            _filedir
+            return
+            ;;
+        --memory | --vcpus | --data-size | --timeout)
+            return
+            ;;
+    esac
+
+    case ${words[1]} in
+        create) opts="--base --memory --vcpus --data-size" ;;
+        stop) opts="--timeout" ;;
+        reset) opts="--base" ;;
+        *) return ;;
+    esac
+    mapfile -t COMPREPLY < <(compgen -W "$opts" -- "$cur")
+}
+
+complete -F _quarry_guest quarry-guest
