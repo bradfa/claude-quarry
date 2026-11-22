@@ -402,14 +402,18 @@ def test_7_02_managed_settings_content(guest_a):
     assert managed["allowManagedPermissionRulesOnly"] is True
     assert managed["allowManagedHooksOnly"] is True
     assert managed["strictKnownMarketplaces"] == []
-    for name in ("environment", "allow"):
+    for name in ("environment", "allow", "soft_deny"):
         assert "$defaults" in managed["autoMode"][name], name
     environment = managed["autoMode"]["environment"]
     assert any(e.startswith("Trusted internal destinations") and "10.250.1.0/24" in e for e in environment)
-    assert any(e.startswith("Trusted source hosts") for e in environment)
+    # The default rule "Untrusted Code Integration" reads the source control
+    # orgs from this entry.
+    assert any("Source control:" in e and "git.yoctoproject.org" in e for e in environment)
     allow = " ".join(managed["autoMode"]["allow"])
-    for tool in ("bitbake", "devtool", "kas", "whisk", "bitbake-setup", "repo sync", "git clone"):
+    for tool in ("bitbake", "devtool", "kas", "whisk", "bitbake-setup", "git clone"):
         assert tool in allow, tool
+    assert "repo" not in allow.split()
+    assert any("PyPI" in e for e in managed["autoMode"]["soft_deny"])
     assert managed["env"]["CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY"] == "1"
     assert managed["env"]["CLAUDE_CODE_ATTRIBUTION_HEADER"] == "0"
     assert managed["attribution"] == {"commit": "", "pr": ""}

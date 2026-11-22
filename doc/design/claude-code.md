@@ -119,37 +119,45 @@ Use auto mode with guidance and a short `autoMode.allow` list. Use no
 - The documentation ranks only the rule lists: `hard_deny`, then `soft_deny`,
   then `allow`, then explicit user intent. It gives no rank to the entries of
   `environment`, and it does not say that a later entry replaces a default entry
-  on the same topic. Our entries sit beside four default entries that say
-  "None configured". So `environment` gives context only. Put a rule that must
+  on the same topic. So `environment` gives context only. Put a rule that must
   hold in `allow`, `soft_deny`, or `hard_deny`.
-- Every list keeps `"$defaults"`. The documentation says that a list without it
-  loses the built-in entries of that list, and it does not say what the server
-  side rules then do. The sensitive data, `prod`, and infrastructure-as-code
-  defaults are `environment` entries.
-- The managed file has an `allow` list with three entries:
-  - The Yocto build tools and the commands around them (`bitbake`, `devtool`,
-    `kas`, `whisk`, `bitbake-setup`, `repo sync`, `git clone`,
-    `oe-init-build-env`, `runqemu`, `wic`, `devtool deploy-target`, and `make`
-    in a cloned kernel or U-Boot tree). They are covered for sources that the
-    project files name, that the owner names, or that come from the trusted
-    source hosts. If Claude adds a layer or changes a `SRC_URI`, `SRCREV`, or
-    manifest entry to another host, the build is not covered. A prompt
-    injection could otherwise add a layer and run its code. The flags that
-    discard work (`repo sync --force-sync`, `repo sync -d`, `kas --update`) are
-    not covered.
-  - The rewrite of local commits. Every rewritten commit must come from the
-    session, and `git reset --hard` needs a clean working tree.
+- Every list keeps `"$defaults"`, always. Anthropic updates the defaults to
+  counter new risks. The documentation says that a list without it loses the
+  built-in entries of that list, and it does not say what the server side rules
+  then do. The sensitive data, `prod`, and infrastructure-as-code defaults are
+  `environment` entries.
+- Four `environment` entries start with "This replaces the default entry for
+  this slot" (Primary use, Host containment, Source control, Network posture).
+  The defaults have an entry for each of these slots, and the two versions
+  would otherwise contradict each other.
+- The managed file has an `allow` list with two entries:
+  - The fetch and build tools (`bitbake`, `devtool`, `kas`, `whisk`,
+    `bitbake-setup`, `git clone`, `oe-init-build-env`, `runqemu`, `wic`, and
+    `make` in a cloned kernel or U-Boot tree). The sources are the trusted
+    source hosts and the sources that the project files name. A new layer,
+    `SRC_URI`, `SRCREV`, recipe, manifest entry, or mirror setting that points
+    to another host is not covered. A prompt injection could otherwise add a
+    source and run its code. The rules do not guard against lost work. Git
+    recovers from a wrong command.
   - Serving build artifacts from the guest to the board network (TFTP, NFS,
-    HTTP). A change to the DHCP, TFTP, or NFS configuration is not covered,
-    because a root-owned generator writes it (see `guest-access.md`).
+    HTTP). An HTTP server must bind to the board address and serve only the
+    TFTP root or a build output directory. A change to the DHCP, TFTP, or NFS
+    configuration is not covered, because a root-owned generator writes it (see
+    `guest-access.md`).
+- The `soft_deny` list has one entry: no install from PyPI or another language
+  package registry, even when a manifest names the package. The default rule
+  "Declared Dependencies" would allow `pip install -r requirements.txt`. Python
+  tools come from Debian packages.
 - The `environment` list has an entry for the board network
   `10.250.1.0/24` (see `network.md`) under the name "Trusted internal
   destinations". Without such an entry, the default "None configured" makes a
-  copy of an image to a board look like data leaving the machine. It also
-  has an entry "Trusted source hosts" for adding layers: `git.yoctoproject.org`,
+  copy of an image to a board look like data leaving the machine. The Source
+  control entry names the trusted source hosts: `git.yoctoproject.org`,
   `git.openembedded.org`, `github.com/openembedded`, `github.com/yoctoproject`,
-  and `git.kernel.org`. The list is the choice of the owner for this site. A
-  later lab file can hold it (see the lab configuration idea).
+  `git.kernel.org`, `source.denx.de/u-boot`, and `github.com/u-boot`. The
+  default rule "Untrusted Code Integration" reads the source control orgs from
+  `environment`. The list is the choice of the owner for this site. A later lab
+  file can hold it (see the lab configuration idea).
 - Not done yet: a rule for `git push` (see the local forge idea), a rule for
   writes to a disk device, the PDU, and the credentials of the boards.
 - The classifier is the only gate for Bash. A prompt injection can influence it.
