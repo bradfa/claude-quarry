@@ -210,31 +210,21 @@ The checks for each step are in `test/manual/real-host.md` and
    ```
    ssh quarry-host
    ```
-5. Copy the guest image to the host. The base image must stay in a place that
-   QEMU can read, and it must never change while a guest uses it. The image is
-   a sparse file. `scp` sends every empty block, so use `rsync`. The option
-   `-S` writes the empty blocks as holes on the host, and the compression makes
-   them small on the wire. `--ignore-existing` protects a base image that a
-   guest uses, because `rsync` skips a file that exists. Do not add
-   `--partial`. A cut transfer would then leave a short file with the final name,
-   and the next run would skip it. The file keeps the name with the time stamp
-   of its build, so the host can keep an older base image beside a new one.
-   `readlink -f` gives the stamped file, because `rsync` skips a symlink and
-   still ends with exit status 0:
+5. On the build machine, copy the newest guest image to the host. The script
+   uses `rsync`, which keeps the image a sparse file on the host. The file
+   keeps the time stamp of its build in its name, so the host can keep an
+   older base image beside a new one. The script never writes over a file that
+   exists. To use an SSH name other than `quarry-host`, give it as an argument:
 
    ```
-   readlink image/build/guest.img
-   rsync -zS --compress-choice=zstd --info=progress2 --ignore-existing \
-       --chmod=F0444 --rsync-path='sudo rsync' \
-       "$(readlink -f image/build/guest.img)" \
-       quarry-host:/var/lib/libvirt/images/
+   image/copy-guest.sh
    ```
 
-   After a cut transfer, remove the file `.guest-*.img.*` in that directory and
-   run the command again.
+   The script prints the path of the image on the host, and the commands for
+   the next step.
 
-6. On the host (`ssh quarry-host`), create and start the guest. Use the file
-   name that step 5 printed:
+6. On the host (`ssh quarry-host`), create and start the guest. Use the path
+   that step 5 printed:
 
    ```
    sudo quarry-guest create --base /var/lib/libvirt/images/guest-<stamp>.img
@@ -265,15 +255,11 @@ data disk stays: the workspace, the Claude login, and the SSH host keys.
    image/build.sh guest
    ```
 
-2. Copy it to the host. This is the command of step 5 above. The new build
-   has a new stamp, so it gets a new name on the host:
+2. Copy it to the host. The new build has a new stamp, so it gets a new name
+   on the host:
 
    ```
-   readlink image/build/guest.img
-   rsync -zS --compress-choice=zstd --info=progress2 --ignore-existing \
-       --chmod=F0444 --rsync-path='sudo rsync' \
-       "$(readlink -f image/build/guest.img)" \
-       quarry-host:/var/lib/libvirt/images/
+   image/copy-guest.sh
    ```
 
 3. On the host (`ssh quarry-host`), see which base image the guest uses now:
@@ -283,7 +269,7 @@ data disk stays: the workspace, the Claude login, and the SSH host keys.
    ```
 
 4. Stop the guest, reset it with the new base image, and start it. Use the
-   file name from step 2:
+   path that step 2 printed:
 
    ```
    sudo quarry-guest stop
