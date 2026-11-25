@@ -20,6 +20,7 @@
 {{- $mirror := or .mirror "http://deb.debian.org/debian/" }}
 {{- $claude_code_channel := or .claude_code_channel "stable" }}
 {{- $kernel_cmdline_extra := or .kernel_cmdline_extra "" }}
+{{- $image_name := or .image_name "guest" }}
 
 architecture: amd64
 
@@ -288,7 +289,7 @@ actions:
   # the partition.
   - action: image-partition
     description: Create a partitioned disk image
-    imagename: guest.img
+    imagename: {{ $image_name }}.img
     imagesize: {{ $guest_image_size }}
     partitiontype: gpt
     partitions:

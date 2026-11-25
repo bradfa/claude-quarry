@@ -140,9 +140,13 @@ image/build.sh
 ```
 
 The script builds the host image, the USB installer, and the guest image. It
-writes `image/build/host.img`, `host.img.zst`, and `host.bmap` for the host
-image, `image/build/installer.img` and `installer.bmap` for the installer, and
-`image/build/guest.img` for the guest. To build one image, name it, for example
+writes `host.img`, `host.img.zst`, and `host.bmap` for the host image,
+`installer.img` and `installer.bmap` for the installer, and `guest.img` for the
+guest, all in `image/build/`. Each run puts one UTC time stamp in the file
+names, for example `guest-20261125-101500.img`. After a successful build, the
+name without the stamp is a symlink to the newest file, and the script prints
+the stamp. Older builds stay. They use much disk space, so remove the ones
+that you do not need. To build one image, name it, for example
 `image/build.sh host` or `image/build.sh guest`. The guest build downloads
 Claude Code from `downloads.claude.ai`. The root account is locked, and password
 login is off, so the SSH key is the only way in. The guest has a second user for
@@ -213,26 +217,27 @@ The checks for each step are in `test/manual/real-host.md` and
    them small on the wire. `--ignore-existing` protects a base image that a
    guest uses, because `rsync` skips a file that exists. Do not add
    `--partial`. A cut transfer would then leave a short file with the final name,
-   and the next run would skip it. Each copy gets a new name with a time
-   stamp, so the host can keep an older base image beside a new one:
+   and the next run would skip it. The file keeps the name with the time stamp
+   of its build, so the host can keep an older base image beside a new one.
+   `readlink -f` gives the stamped file, because `rsync` skips a symlink and
+   still ends with exit status 0:
 
    ```
-   stamp=$(date -u +%Y%m%d-%H%M%S)
-   echo "$stamp"
+   readlink image/build/guest.img
    rsync -zS --compress-choice=zstd --info=progress2 --ignore-existing \
        --chmod=F0444 --rsync-path='sudo rsync' \
-       image/build/guest.img \
-       quarry-host:/var/lib/libvirt/images/guest-base-$stamp.img
+       "$(readlink -f image/build/guest.img)" \
+       quarry-host:/var/lib/libvirt/images/
    ```
 
-   After a cut transfer, remove the file `.guest-base-*.img.*` in that
-   directory and run the command again.
+   After a cut transfer, remove the file `.guest-*.img.*` in that directory and
+   run the command again.
 
-6. On the host (`ssh quarry-host`), create and start the guest. Use the stamp
-   that step 5 printed:
+6. On the host (`ssh quarry-host`), create and start the guest. Use the file
+   name that step 5 printed:
 
    ```
-   sudo quarry-guest create --base /var/lib/libvirt/images/guest-base-<stamp>.img
+   sudo quarry-guest create --base /var/lib/libvirt/images/guest-<stamp>.img
    sudo quarry-guest start
    sudo quarry-guest status
    ```
@@ -260,16 +265,15 @@ data disk stays: the workspace, the Claude login, and the SSH host keys.
    image/build.sh guest
    ```
 
-2. Copy it to the host under a new name. This is the command of step 5 above,
-   with a new stamp:
+2. Copy it to the host. This is the command of step 5 above. The new build
+   has a new stamp, so it gets a new name on the host:
 
    ```
-   stamp=$(date -u +%Y%m%d-%H%M%S)
-   echo "$stamp"
+   readlink image/build/guest.img
    rsync -zS --compress-choice=zstd --info=progress2 --ignore-existing \
        --chmod=F0444 --rsync-path='sudo rsync' \
-       image/build/guest.img \
-       quarry-host:/var/lib/libvirt/images/guest-base-$stamp.img
+       "$(readlink -f image/build/guest.img)" \
+       quarry-host:/var/lib/libvirt/images/
    ```
 
 3. On the host (`ssh quarry-host`), see which base image the guest uses now:
@@ -279,11 +283,11 @@ data disk stays: the workspace, the Claude login, and the SSH host keys.
    ```
 
 4. Stop the guest, reset it with the new base image, and start it. Use the
-   stamp from step 2:
+   file name from step 2:
 
    ```
    sudo quarry-guest stop
-   sudo quarry-guest reset --base /var/lib/libvirt/images/guest-base-<stamp>.img
+   sudo quarry-guest reset --base /var/lib/libvirt/images/guest-<stamp>.img
    sudo quarry-guest start
    sudo quarry-guest status
    ```
@@ -296,7 +300,7 @@ data disk stays: the workspace, the Claude login, and the SSH host keys.
    the reset:
 
    ```
-   sudo rm /var/lib/libvirt/images/guest-base-<old stamp>.img
+   sudo rm /var/lib/libvirt/images/guest-<old stamp>.img
    ```
 
 ### Test the images

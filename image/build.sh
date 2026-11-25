@@ -13,12 +13,26 @@
 # the guest image. The installer carries the host image, so the order of these
 # two is fixed. The guest image build downloads Claude Code from the Anthropic
 # apt repository, so it needs access to downloads.claude.ai.
+#
+# Each run has one UTC time stamp, and each output file has it in its name,
+# for example host-20261125-101500.img. After a successful build, the name
+# without the stamp (host.img) is a symlink to the newest file. The installer
+# recipe and the tests use these symlinks.
 
 set -euo pipefail
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 build_dir=$script_dir/build
 conf_file=${BUILD_CONF:-$script_dir/build.conf}
+stamp=$(date -u +%Y%m%d-%H%M%S)
+
+# The symlinks of each target. The stamped name puts the stamp before the
+# first dot: host.img.zst is a link to host-<stamp>.img.zst.
+declare -A artifacts=(
+    [host]="host.img host.img.zst host.bmap"
+    [installer]="installer.img installer.bmap"
+    [guest]="guest.img"
+)
 
 die() {
     echo "build.sh: $*" >&2
@@ -120,6 +134,7 @@ command -v debos >/dev/null || die "debos is not installed"
 
 build_host() {
     debos --artifactdir="$build_dir" \
+        -t "image_name:host-$stamp" \
         -t "admin_user:$ADMIN_USER" \
         -t "admin_ssh_key:$admin_ssh_key" \
         -t "sudo_mode:$SUDO_MODE" \
@@ -139,6 +154,7 @@ build_host() {
 build_installer() {
     debos --artifactdir="$build_dir" \
         --scratchsize="$INSTALLER_SIZE" \
+        -t "image_name:installer-$stamp" \
         -t "installer_size:$INSTALLER_SIZE" \
         -t "mirror:$MIRROR" \
         -t "kernel_cmdline_extra:$KERNEL_CMDLINE_EXTRA" \
@@ -148,6 +164,7 @@ build_installer() {
 
 build_guest() {
     debos --artifactdir="$build_dir" \
+        -t "image_name:guest-$stamp" \
         -t "admin_user:$ADMIN_USER" \
         -t "claude_user:$CLAUDE_USER" \
         -t "admin_ssh_key:$admin_ssh_key" \
@@ -167,11 +184,28 @@ if (($# == 0)); then
     set -- host installer guest
 fi
 
+# ln -f would delete a regular file with the name of a symlink, for example
+# an image from a build before the time stamps. Check before a long build.
 for target in "$@"; do
-    case $target in
-        host) build_host ;;
-        installer) build_installer ;;
-        guest) build_guest ;;
-        *) die "unknown target: $target" ;;
-    esac
+    [[ -v artifacts[$target] ]] || die "unknown target: $target"
+    read -ra files <<<"${artifacts[$target]}"
+    for file in "${files[@]}"; do
+        [[ ! -e $build_dir/$file || -L $build_dir/$file ]] ||
+            die "$build_dir/$file is not a symlink. Move or remove it, because the build makes a symlink with this name"
+    done
 done
+
+for target in "$@"; do
+    # A failed build leaves a partial image. Remove it, so that only complete
+    # builds have a stamped name.
+    if ! "build_$target"; then
+        rm -fv -- "$build_dir/$target-$stamp".*
+        die "the $target build failed"
+    fi
+    read -ra files <<<"${artifacts[$target]}"
+    for file in "${files[@]}"; do
+        ln -sfnv -- "${file/./-$stamp.}" "$build_dir/$file"
+    done
+done
+
+echo "build.sh: the build stamp is $stamp"

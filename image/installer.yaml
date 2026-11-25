@@ -2,8 +2,9 @@
 # system that boots by UEFI, and the host image on its root file system.
 #
 # Build the host image first (image/build.sh host). This recipe reads
-# host.img.zst and host.bmap from the artifact directory. Build with
-# image/build.sh, and write the result to a USB stick with bmaptool.
+# host.img.zst and host.bmap from the artifact directory. image/build.sh makes
+# these names symlinks to the newest host build. Build with image/build.sh,
+# and write the result to a USB stick with bmaptool.
 # The installer system logs in as root on the console without a password,
 # because it has no network service and the user needs physical access to the
 # stick anyway.
@@ -15,6 +16,7 @@
 {{- $mirror := or .mirror "http://deb.debian.org/debian/" }}
 {{- $kernel_cmdline_extra := or .kernel_cmdline_extra "" }}
 {{- $shim_remove_signature := or .shim_remove_signature "none" }}
+{{- $image_name := or .image_name "installer" }}
 
 architecture: amd64
 
@@ -72,7 +74,7 @@ actions:
   # ESP is smaller here, because the installer has one kernel.
   - action: image-partition
     description: Create a partitioned disk image
-    imagename: installer.img
+    imagename: {{ $image_name }}.img
     imagesize: {{ $installer_size }}
     partitiontype: gpt
     partitions:
@@ -147,4 +149,4 @@ actions:
   - action: run
     description: Create bmaptool map file for the deployed disk image
     postprocess: true
-    command: bmaptool create --output "$ARTIFACTDIR/installer.bmap" "$ARTIFACTDIR/installer.img"
+    command: bmaptool create --output "$ARTIFACTDIR/{{ $image_name }}.bmap" "$ARTIFACTDIR/{{ $image_name }}.img"
