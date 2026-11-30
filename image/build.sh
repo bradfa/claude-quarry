@@ -180,6 +180,11 @@ build_guest() {
 
 mkdir -p "$build_dir"
 
+# Two runs that start in the same second get the same stamp. The second run
+# would then write over the files of the first, or remove them if it fails.
+! compgen -G "$build_dir/*-$stamp.*" >/dev/null ||
+    die "files with the stamp $stamp exist already. Wait one second, and run the script again"
+
 if (($# == 0)); then
     set -- host installer guest
 fi
@@ -195,13 +200,23 @@ for target in "$@"; do
     done
 done
 
+# A failed or interrupted build leaves a partial image. Remove it, so that only
+# complete builds have a stamped name. Without the INT and TERM traps, bash
+# dies from the signal and does not run the EXIT trap.
+building=
+remove_partial() {
+    [[ -n $building ]] || return 0
+    rm -fv -- "$build_dir/$building-$stamp".*
+    echo "build.sh: the $building build did not finish" >&2
+}
+trap remove_partial EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
 for target in "$@"; do
-    # A failed build leaves a partial image. Remove it, so that only complete
-    # builds have a stamped name.
-    if ! "build_$target"; then
-        rm -fv -- "$build_dir/$target-$stamp".*
-        die "the $target build failed"
-    fi
+    building=$target
+    "build_$target"
+    building=
     read -ra files <<<"${artifacts[$target]}"
     for file in "${files[@]}"; do
         ln -sfnv -- "${file/./-$stamp.}" "$build_dir/$file"
