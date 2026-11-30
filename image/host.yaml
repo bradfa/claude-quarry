@@ -252,7 +252,7 @@ actions:
   # start is a multiple of 2048 sectors (1 MiB), which keeps the partitions
   # aligned on SSDs and on disks with 4 KiB sectors. The end value is the last
   # sector of the partition. The partition table needs the first 1 MiB, and
-  # image/build.sh checks the alignment after the build.
+  # test 2.3 in test/test_host_image.py checks the alignment.
   - action: image-partition
     description: Create a partitioned disk image
     imagename: {{ $image_name }}.img
