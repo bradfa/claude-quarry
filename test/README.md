@@ -20,12 +20,13 @@ repository, because the key path in `test/test.conf` is relative.
        python3-pexpect python3-venv
    ```
 
-2. Make the test key once. The repository does not hold the key, because
-   anyone with the private key can log in to an image that has it:
+2. Make the test key `image/build/test-key`. The repository does not hold the
+   key, because anyone with the private key can log in to an image that has it.
+   When the key does not exist, the script makes it and stops, because the
+   images must have the key:
 
    ```
-   mkdir -p image/build
-   ssh-keygen -t ed25519 -N '' -C quarry-test -f image/build/test-key
+   test/run.sh
    ```
 
 3. Build the host image, the USB installer, and the guest image. This takes
@@ -66,10 +67,6 @@ after `--` go to pytest, for example to run one test:
 test/run.sh installer
 test/run.sh host -- -k test_4_03
 ```
-
-All suites write the results to `image/build/junit.xml`. Some suites write them
-to a file with the suite names, for example `image/build/junit-installer.xml`,
-so they do not replace the results of a full run.
 
 Every test machine boots with the Secure Boot firmware of the `ovmf` package
 (`OVMF_CODE_4M.secboot.fd` and the Microsoft keys in `OVMF_VARS_4M.ms.fd`).
@@ -152,8 +149,8 @@ The settings have the same names as in `image/build.sh`: `ADMIN_USER`,
 ## Results and logs
 
 - Do not commit test results.
-- `image/build/junit.xml` holds the results of all suites, and
-  `image/build/junit-<suites>.xml` holds the results of some suites.
+- `image/build/junit.xml` holds the results. Each run replaces it, also a run
+  of some suites.
 - `image/build/test-logs/` holds the serial log and the QEMU log of each test
   machine. Send these files with a failure report.
 
@@ -161,7 +158,7 @@ The settings have the same names as in `image/build.sh`: `ADMIN_USER`,
 
 | File | Content |
 | --- | --- |
-| `run.sh` | Runs all suites or some suites with the test settings. `-h` lists the suites |
+| `run.sh` | Runs all suites or some suites with the test settings, and makes the test key when it is missing. `-h` lists the suites |
 | `test.conf` | The settings for the test images |
 | `settings.py` | Reads the settings |
 | `vm.py` | Starts QEMU with OVMF on a free port, and runs commands over SSH |

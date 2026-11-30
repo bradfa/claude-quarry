@@ -55,18 +55,17 @@ failure:
   test/run.sh -- -x
 
 The tests do not build images. Build them with the test settings in
-test/test.conf. Run these commands in the top directory of the repository.
-Make the test key once:
-  mkdir -p image/build
-  ssh-keygen -t ed25519 -N '' -C quarry-test -f image/build/test-key
-Build all images, or only the images that changed:
+test/test.conf, which use the test key image/build/test-key. If the key does
+not exist, test/run.sh makes it and stops, because the images must have that
+key. Then build all images, or only the images that changed, in the top
+directory of the repository:
   BUILD_CONF=test/test.conf image/build.sh
   BUILD_CONF=test/test.conf image/build.sh host installer
 The installer carries the host image, so build both after a change of the
 host recipe.
 
-Results: image/build/junit.xml for all suites, image/build/junit-SUITE.xml
-for some suites. Logs: image/build/test-logs/.
+Results: image/build/junit.xml. Each run replaces it. Logs:
+image/build/test-logs/.
 
 Environment: BUILD_CONF names another settings file. A setting such as
 SUDO_MODE overrides the file, for the build and for the tests. The
@@ -99,15 +98,32 @@ cd "$repo_dir"
 export BUILD_CONF=${BUILD_CONF:-test/test.conf}
 [[ -r $BUILD_CONF ]] || die "cannot read $BUILD_CONF"
 
+# The environment overrides the file, as in image/build.sh.
+key_file=${ADMIN_SSH_KEY_FILE:-}
+if [[ -z $key_file ]]; then
+    while IFS='=' read -r name value || [[ -n $name ]]; do
+        [[ $name == ADMIN_SSH_KEY_FILE ]] && key_file=$value
+    done <"$BUILD_CONF"
+fi
+
+# Only a key in the build directory is a test key. A missing key in another
+# place is an error in a personal settings file, and settings.py reports it.
+# The images must have the key, so a new key needs a new build first.
+if [[ $key_file == *.pub && ! -e $key_file && ! -e ${key_file%.pub} &&
+    $(realpath -m -- "$key_file") == "$repo_dir"/image/build/* ]]; then
+    mkdir -p "$(dirname "$key_file")"
+    ssh-keygen -q -t ed25519 -N '' -C quarry-test -f "${key_file%.pub}"
+    die "made the test key ${key_file%.pub}. Build the images with it, and run the tests again:
+  BUILD_CONF=$BUILD_CONF image/build.sh"
+fi
+
 if ((${#selected[@]} == 0)); then
     targets=(test)
-    junit=image/build/junit.xml
 else
     targets=()
     for suite in "${selected[@]}"; do
         targets+=("test/${files[$suite]}")
     done
-    junit=image/build/junit-$(IFS=-; echo "${selected[*]}").xml
 fi
 
 if [[ ! -x test/.venv/bin/python ]]; then
@@ -115,4 +131,4 @@ if [[ ! -x test/.venv/bin/python ]]; then
     python3 -m venv --system-site-packages test/.venv
 fi
 
-exec test/.venv/bin/python -m pytest "${targets[@]}" -v --junitxml="$junit" "$@"
+exec test/.venv/bin/python -m pytest "${targets[@]}" -v --junitxml=image/build/junit.xml "$@"
