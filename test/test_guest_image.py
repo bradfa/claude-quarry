@@ -21,7 +21,8 @@ import pytest
 
 from helpers import EFI_SYSTEM, LINUX_ROOT_X86_64, GIB, failed_units
 from settings import REPO
-from vm import BOOT_TIMEOUT, HAS_KVM, data_disk_args, make_data_disk
+from vm import (BOOT_TIMEOUT, HAS_KVM, OVMF_CODE, OVMF_CODE_SECBOOT, OVMF_VARS, OVMF_VARS_SECBOOT, data_disk_args,
+                make_data_disk)
 
 CONFIG_DIR = "/data/claude-config"
 WORKSPACE = "/data/workspace"
@@ -410,7 +411,8 @@ def test_7_02_managed_settings_content(guest_a):
     # orgs from this entry.
     assert any("Source control:" in e and "git.yoctoproject.org" in e for e in environment)
     allow = " ".join(managed["autoMode"]["allow"])
-    for tool in ("bitbake", "devtool", "kas", "whisk", "bitbake-setup", "git clone"):
+    for tool in ("bitbake", "devtool", "kas", "whisk", "bitbake-setup", "git clone", "debos", "image/build.sh",
+                 "test/run.sh"):
         assert tool in allow, tool
     assert "repo" not in allow.split()
     assert any("PyPI" in e for e in managed["autoMode"]["soft_deny"])
@@ -447,7 +449,10 @@ def test_7_03_marketplaces_are_locked(guest_a, settings):
 # Step 8: the build tools
 
 @pytest.mark.parametrize("tool", ["gcc", "make", "gawk", "chrpath", "cpio", "diffstat", "socat", "unzip",
-                                  "wget", "zstd", "lz4", "git", "tmux", "python3", "makeinfo", "file", "jq"])
+                                  "wget", "zstd", "lz4", "git", "tmux", "python3", "makeinfo", "file", "jq",
+                                  # The image build and the tests of this project
+                                  "debos", "bmaptool", "qemu-img", "qemu-io", "mdir", "mtype", "mcopy",
+                                  "sbverify", "virt-fw-vars", "ssh-agent", "ssh-add", "pytest"])
 def test_8_01_tool_is_installed(guest_a, settings, tool):
     check_as_claude(guest_a, settings, f"command -v {tool}")
 
@@ -491,6 +496,38 @@ def test_8_06_claude_can_run_a_kvm_virtual_machine(guest_a, settings):
         timeout=150)
     assert "Unable to mount root fs" in result.stdout, (
         f"exit code: {result.returncode}\nstdout: {result.stdout[-2000:]}\nstderr: {result.stderr}")
+
+
+def test_8_07_test_prerequisites_exist(guest_a, settings):
+    # test/run.sh makes its venv with these modules from Debian, and the test
+    # machines boot with this firmware.
+    check_as_claude(guest_a, settings, "python3 -c 'import ensurepip, pexpect, pytest'")
+    for firmware in (OVMF_CODE, OVMF_VARS, OVMF_CODE_SECBOOT, OVMF_VARS_SECBOOT):
+        check_as_claude(guest_a, settings, f"test -r {firmware}")
+
+
+@pytest.mark.skipif(not HAS_KVM, reason="the machine that runs the tests has no /dev/kvm to pass on")
+def test_8_08_claude_can_run_debos(guest_a, settings):
+    # image/build.sh runs debos as the Claude account. The kvm backend has no
+    # fallback, so a pass shows that the fakemachine of debos started with
+    # KVM. The build machine of debos must fit in the 2 GiB of the test
+    # machine, so it gets less than its default memory.
+    recipe = "\n".join([
+        "architecture: amd64",
+        "actions:",
+        "  - action: run",
+        "    chroot: false",
+        "    command: echo ok > \"$ARTIFACTDIR/fakemachine-ran\"",
+    ])
+    result = as_claude(
+        guest_a, settings,
+        "rm -rf /tmp/debos-test && mkdir -p /tmp/debos-test/out && cd /tmp/debos-test "
+        f"&& printf '%s\\n' '{recipe}' > recipe.yaml "
+        "&& timeout 300 debos --fakemachine-backend=kvm --memory=512MB --artifactdir=out recipe.yaml "
+        "&& cat out/fakemachine-ran",
+        timeout=330)
+    assert result.returncode == 0 and result.stdout.splitlines()[-1:] == ["ok"], (
+        f"exit code: {result.returncode}\nstdout: {result.stdout[-2000:]}\nstderr: {result.stderr[-2000:]}")
 
 
 # Step 9: reboot of the first machine

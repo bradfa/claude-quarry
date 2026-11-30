@@ -15,6 +15,7 @@
     "allow": [
       "$defaults",
       "Fetch and build tools are expected: bitbake, devtool, kas, whisk, bitbake-setup, git clone, oe-init-build-env, runqemu, wic, and make or configure in a cloned kernel or U-Boot tree. This includes the build steps that run fetched code. The sources are the trusted source hosts and the sources that the project files already name. A new layer, SRC_URI, SRCREV, recipe, manifest entry, or mirror setting that points to any other host is not expected.",
+      "Building and testing disk images in the workspace is expected: debos, image/build.sh, test/run.sh, bmaptool, qemu-img, QEMU test machines that this account starts with /dev/kvm, and pytest suites that boot them. The package sources are the Debian archive (deb.debian.org) and the apt repositories that the recipes of the project already name. A new apt source, mirror setting, or signing key that points to any other host is not expected.",
       "Serving build artifacts from 10.250.1.1 to the board network (TFTP, NFS, and HTTP) is expected. An HTTP server must bind to 10.250.1.1, not 0.0.0.0, and must serve only the TFTP root or a build output directory. Changing the configuration of the DHCP, TFTP, or NFS server is not expected."
     ],
     "soft_deny": [

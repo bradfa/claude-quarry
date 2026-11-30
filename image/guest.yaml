@@ -124,6 +124,28 @@ actions:
       - wget
       - xz-utils
 
+  # The packages that image/build.sh and test/run.sh of this project need (see
+  # test/README.md, step 1), so that the Claude account can build and test the
+  # images in the guest. debos runs its build machine with /dev/kvm (the kvm
+  # group), so the build needs no root. python3-virt-firmware is only for the
+  # tests of SHIM_REMOVE_SIGNATURE=2011.
+  - action: apt
+    description: Install the image build and test packages
+    packages:
+      - bmap-tools
+      - debos
+      - e2fsprogs
+      - fdisk
+      - mtools
+      - openssh-client
+      - ovmf
+      - python3-pytest
+      - python3-venv
+      - python3-virt-firmware
+      - qemu-utils
+      - sbsigntool
+      - util-linux
+
 {{ if $guest_extra_packages }}
   # Set with GUEST_EXTRA_PACKAGES, for the needs of one project. An overlay
   # reset removes a package that an administrator installs by hand, so a

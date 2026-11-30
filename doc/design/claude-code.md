@@ -130,7 +130,7 @@ Use auto mode with guidance and a short `autoMode.allow` list. Use no
   this slot" (Primary use, Host containment, Source control, Network posture).
   The defaults have an entry for each of these slots, and the two versions
   would otherwise contradict each other.
-- The managed file has an `allow` list with two entries:
+- The managed file has an `allow` list with three entries:
   - The fetch and build tools (`bitbake`, `devtool`, `kas`, `whisk`,
     `bitbake-setup`, `git clone`, `oe-init-build-env`, `runqemu`, `wic`, and
     `make` in a cloned kernel or U-Boot tree). The sources are the trusted
@@ -139,6 +139,13 @@ Use auto mode with guidance and a short `autoMode.allow` list. Use no
     to another host is not covered. A prompt injection could otherwise add a
     source and run its code. The rules do not guard against lost work. Git
     recovers from a wrong command.
+  - The image build and the tests of this project (`debos`,
+    `image/build.sh`, `test/run.sh`, and the QEMU test machines that the
+    Claude account starts with `/dev/kvm`). The package sources are the Debian
+    archive and the apt repositories that the recipes name. A new apt source,
+    mirror setting, or signing key for another host is not covered, because
+    the image then installs packages from that host. An image built in the
+    guest is for tests only (see Images built in the guest).
   - Serving build artifacts from the guest to the board network (TFTP, NFS,
     HTTP). An HTTP server must bind to the board address and serve only the
     TFTP root or a build output directory. A change to the DHCP, TFTP, or NFS
@@ -372,6 +379,23 @@ git push origin quarry/branch:branch
   this account. The admin account is the only account that gets a forwarded
   agent (see `guest-access.md`).
 - The fetch is also a review point. Nothing leaves the quarry without the owner.
+
+## Images built in the guest
+
+The guest has the packages of `image/build.sh` and `test/run.sh`, so the Claude
+account can build the images of this project and test them. debos starts its
+build machine with `/dev/kvm`, and the tests start their machines the same way.
+Neither needs root. Whether the guest setup tests work there is not known yet,
+because the test host starts the quarry guest one level deeper [Q15].
+
+Recommendation: use an image that the guest builds for tests only. Do not
+install it on the real host, and do not use it as the base image of a guest.
+Build the images to deploy on the daily machine, from commits that you
+reviewed. A prompt injection in the guest can change a build in ways that a
+review of the commits does not show, for example through the build
+configuration or the files in the build directory. A host image from the guest
+would then carry that change to the host, and the host is the boundary of the
+guest.
 
 ## Risks
 

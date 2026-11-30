@@ -13,7 +13,8 @@ The other points on this page are design intent, and nobody has tested them.
 - **Base image.** Build it on the build machine with `image/guest.yaml` (see
   `image/build.sh`), and copy the file to the VM storage of the host. It holds
   the operating system only: a partition table, a UEFI boot loader (OVMF on the
-  host), a kernel, the Yocto build packages, tmux, and Claude Code. The
+  host), a kernel, the Yocto build packages, the build and test packages of
+  this project (see `claude-code.md`), tmux, and Claude Code. The
   build variable `GUEST_EXTRA_PACKAGES` adds the packages of one project.
   `dnsmasq` and `nfs-kernel-server` wait for the work on the boards (see
   `hil-services.md`). The size of the image is for the system only (default 32
