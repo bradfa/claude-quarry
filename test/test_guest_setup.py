@@ -4,8 +4,7 @@ quarry-guest command, and the firewall of the guest traffic.
 The tests boot the host image in QEMU, as the other tests do. Run only this
 file with:
 
-    BUILD_CONF=image/build/test.conf test/.venv/bin/python -m pytest \
-        test/test_guest_setup.py -v --junitxml=image/build/junit-guest-setup.xml
+    test/run.sh guest-setup
 """
 
 import re

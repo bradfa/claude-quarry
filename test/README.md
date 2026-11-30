@@ -7,7 +7,10 @@ build an image.
 ## Quick start
 
 You need a Debian 13 computer with access to `/dev/kvm`. These steps build the
-host image and run all tests. They do not change your own `image/build.conf`.
+images and run all tests. They use the test settings in `test/test.conf`, not
+your own `image/build.conf`. Run the commands in the top directory of the
+repository, because the key path in `test/test.conf` is relative.
+`test/run.sh -h` shows steps 2 to 4 in short form.
 
 1. Install the packages (as root):
 
@@ -17,18 +20,12 @@ host image and run all tests. They do not change your own `image/build.conf`.
        python3-pexpect python3-venv
    ```
 
-2. Make a test key and a test configuration. Run this in the top directory of
-   the repository:
+2. Make the test key once. The repository does not hold the key, because
+   anyone with the private key can log in to an image that has it:
 
    ```
    mkdir -p image/build
    ssh-keygen -t ed25519 -N '' -C quarry-test -f image/build/test-key
-   cat > image/build/test.conf <<EOF
-   ADMIN_USER=tester
-   ADMIN_SSH_KEY_FILE=$PWD/image/build/test-key.pub
-   SUDO_MODE=agent
-   KERNEL_CMDLINE_EXTRA=console=tty0 console=ttyS0,115200
-   EOF
    ```
 
 3. Build the host image, the USB installer, and the guest image. This takes
@@ -38,23 +35,41 @@ host image and run all tests. They do not change your own `image/build.conf`.
    again after every change of the host recipe:
 
    ```
-   BUILD_CONF=image/build/test.conf image/build.sh
+   BUILD_CONF=test/test.conf image/build.sh
    ```
 
 4. Run the tests. The suite boots about fourteen machines. One test waits up to
    5 minutes for the time sync, and two tests wait 2 minutes to prove that the
-   firmware refuses a boot:
+   firmware refuses a boot. The script makes the venv `test/.venv` on the first
+   run:
 
    ```
-   python3 -m venv --system-site-packages test/.venv
-   BUILD_CONF=image/build/test.conf test/.venv/bin/python -m pytest test -v \
-       --junitxml=image/build/junit.xml
+   test/run.sh
    ```
 
 The last line of the output must show no failed test. The suite starts its own
 SSH agent for the agent mode of `sudo`, and it never uses your agent. The tests
 for the other sudo mode (`SUDO_MODE=nopasswd`) show as skipped. To run them,
-change the line in `image/build/test.conf`, build again, and run step 4 again.
+set the variable for the build and for the tests. It overrides the file:
+
+```
+SUDO_MODE=nopasswd BUILD_CONF=test/test.conf image/build.sh
+SUDO_MODE=nopasswd test/run.sh
+```
+
+## Run some of the tests
+
+Give the names of one or more suites. `test/run.sh -h` lists them. Arguments
+after `--` go to pytest, for example to run one test:
+
+```
+test/run.sh installer
+test/run.sh host -- -k test_4_03
+```
+
+All suites write the results to `image/build/junit.xml`. Some suites write them
+to a file with the suite names, for example `image/build/junit-installer.xml`,
+so they do not replace the results of a full run.
 
 Every test machine boots with the Secure Boot firmware of the `ovmf` package
 (`OVMF_CODE_4M.secboot.fd` and the Microsoft keys in `OVMF_VARS_4M.ms.fd`).
@@ -85,15 +100,13 @@ tests add the 2023 CA to a copy of it with `virt-fw-vars`.
 ## Only the guest setup tests
 
 Build the host image and the guest image first
-(`BUILD_CONF=image/build/test.conf image/build.sh host guest`). The test host
-gets the guest image as a second, read-only disk, and it needs `/dev/kvm` with
-nested virtualization for the guest that it starts. Then run only the guest
-setup tests. They write their own result file, so they do not replace
-`junit.xml`:
+(`BUILD_CONF=test/test.conf image/build.sh host guest`). The test host gets the
+guest image as a second, read-only disk, and it needs `/dev/kvm` with nested
+virtualization for the guest that it starts. Then run only the guest setup
+tests:
 
 ```
-BUILD_CONF=image/build/test.conf test/.venv/bin/python -m pytest \
-    test/test_guest_setup.py -v --junitxml=image/build/junit-guest-setup.xml
+test/run.sh guest-setup
 ```
 
 ## Without KVM
@@ -124,12 +137,11 @@ no package from PyPI at this time.
 
 The settings have the same names as in `image/build.sh`: `ADMIN_USER`,
 `ADMIN_SSH_KEY_FILE`, `SUDO_MODE`, `HOST_NAME`, `GUEST_NAME`, `CLAUDE_USER`, and
-`CLAUDE_CODE_CHANNEL`. They come from the environment first, then from the file that `BUILD_CONF` names (the default is
-`image/build.conf`). They must match the images that you test.
+`CLAUDE_CODE_CHANNEL`. They come from the environment first, then from the file that `BUILD_CONF` names. They must match the images that you test.
 
 | Variable | Meaning |
 | --- | --- |
-| `BUILD_CONF` | The configuration file, as for `image/build.sh` |
+| `BUILD_CONF` | The configuration file, as for `image/build.sh`. With `test/run.sh`, the default is `test/test.conf`. When you run pytest directly, the default is `image/build.conf` |
 | `QUARRY_TEST_HOST_IMAGE` | The host image to test. The default is `image/build/host.img` |
 | `QUARRY_TEST_GUEST_IMAGE` | The guest image to test. The default is `image/build/guest.img` |
 | `QUARRY_TEST_INSTALLER_IMAGE` | The installer to test. The default is `image/build/installer.img` |
@@ -140,7 +152,8 @@ The settings have the same names as in `image/build.sh`: `ADMIN_USER`,
 ## Results and logs
 
 - Do not commit test results.
-- `image/build/junit.xml` holds the results.
+- `image/build/junit.xml` holds the results of all suites, and
+  `image/build/junit-<suites>.xml` holds the results of some suites.
 - `image/build/test-logs/` holds the serial log and the QEMU log of each test
   machine. Send these files with a failure report.
 
@@ -148,6 +161,8 @@ The settings have the same names as in `image/build.sh`: `ADMIN_USER`,
 
 | File | Content |
 | --- | --- |
+| `run.sh` | Runs all suites or some suites with the test settings. `-h` lists the suites |
+| `test.conf` | The settings for the test images |
 | `settings.py` | Reads the settings |
 | `vm.py` | Starts QEMU with OVMF on a free port, and runs commands over SSH |
 | `console.py` | Starts QEMU with `-nographic` and types at the serial console with `pexpect`, as a person does. The installer has no SSH |
@@ -157,7 +172,7 @@ The settings have the same names as in `image/build.sh`: `ADMIN_USER`,
 | `test_host_image.py` | The host image tests. A name such as `test_4_03` is check 4.3 of the old manual page |
 | `test_installer.py` | The installer tests, in the same style. The tests write the host image to a virtual disk and boot that disk |
 | `test_enroll_keys.py` | The key enrollment script of the host image. It boots the host on OVMF in Setup Mode (a firmware with no keys), runs the script, reboots, and checks that Secure Boot is on and the host still boots |
-| `test_guest_setup.py` | The guest setup on the host image: libvirt, the quarry network, and later the guest and the firewall. Run it alone, because it is much faster than the whole suite (see below) |
+| `test_guest_setup.py` | The guest setup on the host image: libvirt, the quarry network, and later the guest and the firewall. Run it alone with `test/run.sh guest-setup`, because it is much faster than the whole suite |
 | `test_guest_image.py` | The guest image tests: the two accounts, the SSH settings, the data disk and the configuration directory of Claude Code, the package and the update settings, and the managed files. They boot the guest with a data disk, reset the system disk, and boot a guest with no data disk |
 | `manual/real-guest.md` | The checks that need a login to Claude Code |
 
