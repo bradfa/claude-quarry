@@ -162,8 +162,12 @@ build_installer() {
         "$script_dir/installer.yaml"
 }
 
+# The guest tree also does not fit in that RAM: the kernel kills the package
+# install. The tree always fits in the guest image, so GUEST_IMAGE_SIZE is a
+# safe size.
 build_guest() {
     debos --artifactdir="$build_dir" \
+        --scratchsize="$GUEST_IMAGE_SIZE" \
         -t "image_name:guest-$stamp" \
         -t "admin_user:$ADMIN_USER" \
         -t "claude_user:$CLAUDE_USER" \
