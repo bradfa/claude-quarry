@@ -442,6 +442,37 @@ actions:
       dpkg -L claude-code
       claude --version
 
+  # The Debian package of gh (2.46) is broken against the current GitHub APIs
+  # (see doc/design/claude-code.md, Other command line tools), so gh comes
+  # from the signed apt repository of GitHub. The guest holds no token, so gh
+  # reads public data only. The build stops unless the key file holds exactly
+  # the two keys that GitHub publishes. The overlay has the pin file, which
+  # limits the repository to one package, and the origin line for
+  # unattended-upgrades. The sources file is written here, after the key
+  # download, so that no earlier apt step fails on the missing key.
+  - action: run
+    description: Install the GitHub CLI from the GitHub apt repository
+    chroot: true
+    command: |
+      set -e
+      install -v -d -m 0755 /etc/apt/keyrings
+      echo "Downloading the signing keys"
+      curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg
+      chmod -v 0644 /etc/apt/keyrings/githubcli-archive-keyring.gpg
+      keys=$(GNUPGHOME=$(mktemp -d) gpg --show-keys --with-colons /etc/apt/keyrings/githubcli-archive-keyring.gpg)
+      [ "$(printf '%s\n' "$keys" | grep -c '^pub:')" = 2 ] || { echo "the key file must hold exactly two keys" >&2; exit 1; }
+      for fpr in 2C6106201985B60E6C7AC87323F3D4EA75716059 7F38BBB59D064DBCB3D84D725612B36462313325; do
+        printf '%s\n' "$keys" | grep -q "^fpr:::::::::$fpr:\$" ||
+          { echo "the key file lacks the key $fpr" >&2; exit 1; }
+      done
+      echo "Writing /etc/apt/sources.list.d/github-cli.list"
+      echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main' > /etc/apt/sources.list.d/github-cli.list
+      apt-get update
+      DEBIAN_FRONTEND=noninteractive apt-get -y install gh
+      apt-cache policy gh
+      dpkg -L gh
+      gh --version
+
   # The base system installs ifupdown. systemd-networkd manages the network
   # in this guest, and two network managers must not run together. This step
   # comes after all package installs, so no later install brings it back.

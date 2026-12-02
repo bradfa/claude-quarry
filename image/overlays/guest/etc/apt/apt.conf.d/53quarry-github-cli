@@ -1,0 +1,4 @@
+// The default origins of unattended-upgrades do not include the GitHub CLI
+// repository. The pin file /etc/apt/preferences.d/github-cli limits the
+// repository to the gh package.
+Unattended-Upgrade::Origins-Pattern:: "origin=gh,codename=stable,label=gh";

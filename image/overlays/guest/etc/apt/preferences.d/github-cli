@@ -1,0 +1,16 @@
+# Take one package from the GitHub CLI repository, and nothing else. Without
+# this file, the repository could replace a Debian package. Apt gives a record
+# with a package name priority over a "Package: *" record, and a negative
+# priority prevents the install.
+#
+# The priority of gh is above the Debian default of 500, so the Debian gh
+# (2.46, broken against the current GitHub APIs) never wins, even if its
+# version number becomes higher. Do not pin a version number. A version pin
+# stops the updates.
+Package: gh
+Pin: release o=gh,l=gh
+Pin-Priority: 600
+
+Package: *
+Pin: release o=gh,l=gh
+Pin-Priority: -1

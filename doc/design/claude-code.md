@@ -81,6 +81,36 @@ directory that the host keeps up to date.
   switches for telemetry and error reporting. Find out which switch does what,
   and test that auto mode still works with it [Q12].
 
+## Other command line tools
+
+- The guest has command line tools for git hosting services, so that Claude can
+  read public issues, pull requests, and releases. The guest holds no token
+  for any of them (see Decisions, Credentials). Each tool reads public data
+  only. A later decision to add tokens changes the threat model, because the
+  Claude account can read every file in its own home directory.
+- Use the package of Debian when it works. Use a vendor repository only when
+  the Debian package does not work, and note the reason here.
+- `gh` comes from the signed apt repository of GitHub, as an exception. The
+  Debian package is version 2.46.0-3. The upstream install page
+  (`docs/install_linux.md`) says that this version "is broken due to deprecated
+  GitHub APIs", and it does not say which commands fail. Debian has no newer
+  version: trixie-backports has no `gh`, and the package is not in testing
+  (checked 2026-12-02 on tracker.debian.org).
+- The build downloads the keyring, and stops unless the file holds exactly the
+  two keys that GitHub publishes: `2C61 0620 1985 B60E 6C7A C873 23F3 D4EA 7571
+  6059` and `7F38 BBB5 9D06 4DBC B3D8 4D72 5612 B364 6231 3325`.
+- The pin file `/etc/apt/preferences.d/github-cli` has a negative priority for
+  every package of the repository, and priority 600 for `gh`. The priority is
+  above the Debian default, so the Debian `gh` does not win. The origin line
+  `origin=gh,codename=stable,label=gh` in
+  `/etc/apt/apt.conf.d/53quarry-github-cli` lets the daily
+  `unattended-upgrades` job update `gh`. The origin values come from the
+  `Release` file of the repository.
+- Test in the guest: `apt-cache policy gh` shows a candidate from
+  `cli.github.com`, `apt-cache policy libc6` shows no candidate from it, and
+  `gh repo view cli/cli` works without a login. The step is not tested in a
+  real image build yet.
+
 ## Login
 
 - The owner logs in once, interactively, with the company Teams account
