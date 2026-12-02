@@ -146,6 +146,21 @@ actions:
       - sbsigntool
       - util-linux
 
+  # Other useful packages for a wide range of tasks.
+  - action: apt
+    description: Install other useful packages
+    packages:
+      - automake
+      - bash-completion
+      - cmake
+      - golang
+      - htop
+      - libssl-dev
+      - libtool
+      - vim
+      - yq
+      - zlib1g-dev
+
 {{ if $guest_extra_packages }}
   # Set with GUEST_EXTRA_PACKAGES, for the needs of one project. An overlay
   # reset removes a package that an administrator installs by hand, so a
