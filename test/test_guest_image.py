@@ -386,6 +386,44 @@ def test_6_07_updates_are_on_and_reboot_is_off(guest_a):
     assert not re.search(r'^Unattended-Upgrade::Automatic-Reboot "(true|1|yes)";', config, re.MULTILINE)
 
 
+def test_6_08_gh_runs_and_belongs_to_root(guest_a, settings):
+    assert "gh version" in check_as_claude(guest_a, settings, "gh --version").stdout
+    path = check_as_claude(guest_a, settings, "readlink -f $(command -v gh)").stdout.strip()
+    assert guest_a.check(f"stat -c %U {path}").stdout.strip() == "root"
+    assert as_claude(guest_a, settings, f"test -w {path}").returncode != 0
+    assert guest_a.check(f"dpkg -S {path}").stdout.startswith("gh:")
+
+
+def test_6_09_github_repository_is_pinned_to_one_package(guest_a):
+    gh = guest_a.check("apt-cache policy gh").stdout
+    # The Debian package of gh is broken (see doc/design/claude-code.md), so
+    # the candidate must come from the repository of GitHub. The version line
+    # has the priority of the pin file, 600, and the next line has the source.
+    candidate = re.search(r"Candidate: (\S+)", gh).group(1)
+    assert re.search(rf"{re.escape(candidate)} 600\n\s+600 https://cli\.github\.com/packages", gh), gh
+    assert "cli.github.com" not in guest_a.check("apt-cache policy libc6").stdout
+    assert "cli.github.com" not in guest_a.check("apt-cache policy openssh-server").stdout
+
+
+def test_6_10_github_keyring_has_the_published_fingerprints(guest_a):
+    out = guest_a.check("gpg --show-keys --with-colons /etc/apt/keyrings/githubcli-archive-keyring.gpg").stdout
+    assert out.count("\npub:") + out.startswith("pub:") == 2
+    assert "fpr:::::::::2C6106201985B60E6C7AC87323F3D4EA75716059:" in out
+    assert "fpr:::::::::7F38BBB59D064DBCB3D84D725612B36462313325:" in out
+
+
+def test_6_11_updates_include_the_github_repository(guest_a):
+    config = guest_a.check("apt-config dump").stdout
+    assert 'Unattended-Upgrade::Origins-Pattern:: "origin=gh,codename=stable,label=gh";' in config
+
+
+def test_6_12_claude_holds_no_github_token(guest_a, settings):
+    # The guest holds no credentials (see doc/design/claude-code.md).
+    env = as_claude(guest_a, settings, "env | grep -E '^(GH|GITHUB)_[A-Z_]*TOKEN='")
+    assert env.returncode == 1, env.stdout
+    assert as_claude(guest_a, settings, "gh auth status").returncode != 0
+
+
 # Step 7: the managed files of Claude Code
 
 @pytest.mark.parametrize("path", ["/etc/claude-code", "/etc/claude-code/managed-settings.json",
