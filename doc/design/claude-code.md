@@ -110,6 +110,12 @@ directory that the host keeps up to date.
   `cli.github.com`, `apt-cache policy libc6` shows no candidate from it, and
   `gh repo view cli/cli` works without a login. The step is not tested in a
   real image build yet.
+- `glab` comes from Debian (1.53.0-1 in trixie, checked 2026-12-02), so it
+  needs no repository, key, or pin. The package gets its updates from the
+  normal Debian security and stable updates. Whether GitLab publishes an apt
+  repository is not checked. The Debian package is enough, and Debian comes
+  first. The guest holds no token, so `glab` reads public data only. Which
+  commands of `glab` work without a login is not verified.
 
 ## Login
 

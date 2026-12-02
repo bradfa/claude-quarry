@@ -153,6 +153,7 @@ actions:
       - automake
       - bash-completion
       - cmake
+      - glab
       - golang
       - htop
       - libssl-dev
