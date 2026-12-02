@@ -424,6 +424,15 @@ def test_6_12_claude_holds_no_github_token(guest_a, settings):
     assert as_claude(guest_a, settings, "gh auth status").returncode != 0
 
 
+def test_6_13_glab_runs_and_holds_no_token(guest_a, settings):
+    assert "glab" in check_as_claude(guest_a, settings, "glab --version").stdout
+    path = check_as_claude(guest_a, settings, "readlink -f $(command -v glab)").stdout.strip()
+    assert guest_a.check(f"dpkg -S {path}").stdout.startswith("glab:")
+    env = as_claude(guest_a, settings, "env | grep -E '^GITLAB_[A-Z_]*TOKEN='")
+    assert env.returncode == 1, env.stdout
+    assert as_claude(guest_a, settings, "glab auth status").returncode != 0
+
+
 # Step 7: the managed files of Claude Code
 
 @pytest.mark.parametrize("path", ["/etc/claude-code", "/etc/claude-code/managed-settings.json",
