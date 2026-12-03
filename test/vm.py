@@ -245,3 +245,15 @@ class Vm:
         if not self.serial_log.exists():
             return ""
         return self.serial_log.read_text(errors="replace")
+
+    def wait_for_serial(self, text, timeout=60):
+        """Wait until text is on the serial console. Return True if it came in
+        time. SSH can work a moment before the login prompt shows on the serial
+        console, so a test must not read the log only once."""
+        deadline = time.monotonic() + timeout
+        while True:
+            if text in self.serial_text():
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(1)

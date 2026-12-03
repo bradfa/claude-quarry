@@ -110,7 +110,7 @@ def test_2_01_partitions(guest_image):
 # Step 3: the boot
 
 def test_3_01_serial_console_shows_login(guest_a):
-    assert "login:" in guest_a.serial_text(), (
+    assert guest_a.wait_for_serial("login:"), (
         "no login prompt on the serial port. Build the image with "
         "KERNEL_CMDLINE_EXTRA=console=tty0 console=ttyS0,115200")
 

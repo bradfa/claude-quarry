@@ -81,7 +81,7 @@ def test_2_04_shim_signatures_in_the_esp(host_image, settings, work_dir):
 # Step 3: the first boot
 
 def test_3_01_serial_console_shows_login(vm_a):
-    assert "login:" in vm_a.serial_text(), (
+    assert vm_a.wait_for_serial("login:"), (
         "no login prompt on the serial port. Build the image with "
         "KERNEL_CMDLINE_EXTRA=console=tty0 console=ttyS0,115200")
 
