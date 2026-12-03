@@ -398,9 +398,13 @@ def test_6_09_github_repository_is_pinned_to_one_package(guest_a):
     gh = guest_a.check("apt-cache policy gh").stdout
     # The Debian package of gh is broken (see doc/design/claude-code.md), so
     # the candidate must come from the repository of GitHub. The version line
-    # has the priority of the pin file, 600, and the next line has the source.
+    # has the priority of the record "Package: gh", 600 (apt_preferences: the
+    # first specific record decides the priority of a version). The line below
+    # it has the source, and apt-cache shows there the priority of the source
+    # alone, which only the record "Package: *" sets: -1, the block for every
+    # other package of that repository.
     candidate = re.search(r"Candidate: (\S+)", gh).group(1)
-    assert re.search(rf"{re.escape(candidate)} 600\n\s+600 https://cli\.github\.com/packages", gh), gh
+    assert re.search(rf"{re.escape(candidate)} 600\n\s+-1 https://cli\.github\.com/packages", gh), gh
     assert "cli.github.com" not in guest_a.check("apt-cache policy libc6").stdout
     assert "cli.github.com" not in guest_a.check("apt-cache policy openssh-server").stdout
 
