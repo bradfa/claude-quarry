@@ -84,6 +84,7 @@ actions:
       - less
       - linux-image-amd64
       - locales
+      - man-db
       - openssh-server
       - qemu-guest-agent
       # For the virtual machines that a test or runqemu starts in the guest
