@@ -139,6 +139,7 @@ actions:
       - mtools
       - openssh-client
       - ovmf
+      - parted
       - python3-pytest
       - python3-venv
       - python3-virt-firmware
