@@ -15,7 +15,7 @@ says so.
 | --- | --- | --- |
 | Server | Forgejo, from the `forgejo-sqlite` package. | No Debian package exists. See Server install. |
 | Client | `fj`, the community Forgejo client. | No apt repository and no Debian package for trixie. See Client install. |
-| Release line | `lts` (Forgejo 15.0.x). | `stable` is Forgejo 17.0.x. See Server install. |
+| Release line | `stable` (Forgejo 17.0.x). | The owner decided this on 2026-12-04. The `lts` line is 15.0.x. See Server install. |
 | Network | The server binds to `127.0.0.1` only. The owner uses `ssh -L 3000:127.0.0.1:3000` through the guest alias. | The tunnel is not tested. |
 | Git transport | HTTP on the loopback interface with a token. The built-in SSH server of Forgejo stays off. | One service less to secure. |
 | Accounts | One account for the owner and a separate account for Claude. | The owner decided this. |
@@ -45,8 +45,9 @@ says so.
   replace a package of Debian.
 - The `lts` line is 15.0.12 and the `stable` line is 17.0.2 (the Forgejo
   documentation, 2026-12-03). The README of `forgejo-deb` lists 16.0.x and
-  15.0.x as supported, and it does not list 17.0.x yet. Use `lts` until the
-  README lists the version that the owner wants.
+  15.0.x as supported, and it does not list 17.0.x yet. The owner chose
+  `stable` on 2026-12-04, so the support table of the README is behind the
+  choice. Watch for a problem that the table would have warned about.
 - Updates: a daily `unattended-upgrades` run could update a service that has a
   database, while Claude works. The proposal is to leave the repository out of
   `unattended-upgrades`, and to rebuild the image for a new version.
@@ -65,18 +66,19 @@ It is not verified yet.
 | User ID | `(Debian Registry)` |
 | SHA-256 of the file | `834cfad7f78b91939a961db7c631a891a7083a5de3d11aee20665ecec286e814` |
 | First seen | 2026-12-03, through the web fetch tool of Claude Code, and not through a direct download |
-| Verified again | 2026-12-04, through the same web fetch tool. The SHA-256, both fingerprints, and the user ID matched. A direct download is still open. |
+| Verified again | 2026-12-04, through the same web fetch tool. The SHA-256, both fingerprints, and the user ID matched. |
+| Direct download | 2026-12-04, with `curl` from the machine of the owner, outside the web fetch tool. The SHA-256 matched. |
 
 - The user ID is the generic name that the package registry of Forgejo gives
   to its signing key. The match of a fingerprint shows that the key is the
   same key. It does not show who published the packages. Whether the registry
   uses one key for all owners on the server, or one key for each owner, is
   not checked.
-- Two fetches on two days gave the same file. Both used the same path, so
-  they show that the key is stable. They do not show that the path was clean.
-  To close this, download the file directly from a machine that connects
-  without the fetch tool, and compare the fingerprint and the SHA-256 with this
-  table. Then ask the maintainers of `forgejo-deb` to publish the fingerprint.
+- Three downloads on two days, by two paths, gave the same file (the same
+  SHA-256, so the same fingerprint). The key is stable, and it does not come
+  from a path that only the fetch tool saw. The key still has no second source
+  from the maintainers: ask the maintainers of `forgejo-deb` to publish the
+  fingerprint.
 - The build step checks the fingerprint, in the same way as the step of `gh`.
   Change it only after a new verification.
 
@@ -144,9 +146,7 @@ The rule needs the final address and port.
 
 ## Open points
 
-- Verify the signing key again, and decide how the build trusts it (see
-  Signing key).
-- Choose the release line (`lts` or `stable`).
+- Ask the maintainers of `forgejo-deb` to publish the key fingerprint.
 - Choose the install method of `fj`.
 - Choose the token pattern, and update the Credentials row in `claude-code.md`.
 - Decide where the forge data lives (the data disk, or the overlay), and what
