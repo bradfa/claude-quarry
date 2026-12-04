@@ -65,15 +65,17 @@ It is not verified yet.
 | User ID | `(Debian Registry)` |
 | SHA-256 of the file | `834cfad7f78b91939a961db7c631a891a7083a5de3d11aee20665ecec286e814` |
 | First seen | 2026-12-03, through the web fetch tool of Claude Code, and not through a direct download |
-| Verified again | Not yet |
+| Verified again | 2026-12-04, through the same web fetch tool. The SHA-256, both fingerprints, and the user ID matched. A direct download is still open. |
 
 - The user ID is the generic name that the package registry of Forgejo gives
   to its signing key. The match of a fingerprint shows that the key is the
   same key. It does not show who published the packages. Whether the registry
   uses one key for all owners on the server, or one key for each owner, is
   not checked.
-- To verify: download the file again on another day, from a machine that
-  connects directly, and compare the fingerprint and the SHA-256 with this
+- Two fetches on two days gave the same file. Both used the same path, so
+  they show that the key is stable. They do not show that the path was clean.
+  To close this, download the file directly from a machine that connects
+  without the fetch tool, and compare the fingerprint and the SHA-256 with this
   table. Then ask the maintainers of `forgejo-deb` to publish the fingerprint.
 - The build step checks the fingerprint, in the same way as the step of `gh`.
   Change it only after a new verification.
