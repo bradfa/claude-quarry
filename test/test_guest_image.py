@@ -581,12 +581,143 @@ def test_8_08_claude_can_run_debos(guest_a, settings):
         f"exit code: {result.returncode}\nstdout: {result.stdout[-2000:]}\nstderr: {result.stderr[-2000:]}")
 
 
+# Step 8a: the local forge (doc/design/forge.md)
+
+FORGE_DIR = "/data/forgejo"
+FORGE_URL = "http://127.0.0.1:3000"
+FORGE_KEY_FINGERPRINT = "FCB7074C127F728604CBB4DD10060884EE42C833"
+
+
+def wait_for_forge(machine, timeout=120):
+    """Wait until the web interface of the forge answers."""
+    deadline = time.monotonic() + timeout
+    command = f"curl -s -o /dev/null -w '%{{http_code}}' {FORGE_URL}/user/login"
+    while machine.run(command).stdout.strip() != "200":
+        assert time.monotonic() < deadline, "the forge did not answer in time"
+        time.sleep(3)
+
+
+def forge_request(machine, path):
+    """Return the status code and the text of an unauthenticated request."""
+    result = machine.check(f"curl -s -w '\\n%{{http_code}}' {FORGE_URL}{path}")
+    text, _, code = result.stdout.rpartition("\n")
+    return int(code), text
+
+
+def forge_state(machine):
+    """Return the checksums of the files that the setup must not change."""
+    return machine.check_sudo(f"sha256sum {FORGE_DIR}/app.ini {FORGE_DIR}/owner-credentials").stdout
+
+
+@pytest.fixture(scope="module")
+def forge(guest_a):
+    wait_for_forge(guest_a)
+    return guest_a
+
+
+def test_8a_01_forgejo_is_installed_from_the_package(guest_a, settings):
+    out = check_as_claude(guest_a, settings, "forgejo --version").stdout
+    assert int(re.search(r"forgejo version (\d+)\.", out).group(1)) >= 17, out
+    assert guest_a.check("dpkg -S /usr/bin/forgejo").stdout.startswith("forgejo-sqlite:")
+
+
+def test_8a_02_repository_is_pinned_to_the_two_packages(guest_a):
+    # The version line has the priority of the record for the package, and the
+    # line below it has the priority of the source alone, which only the record
+    # "Package: *" sets (see test_6_09).
+    sqlite = guest_a.check("apt-cache policy forgejo-sqlite").stdout
+    candidate = re.search(r"Candidate: (\S+)", sqlite).group(1)
+    assert re.search(rf"{re.escape(candidate)} 500\n\s+-1 https://code\.forgejo\.org/", sqlite), sqlite
+    for package in ("forgejo", "forgejo-bin", "forgejo-lts-hold"):
+        assert "Candidate: (none)" in guest_a.check(f"apt-cache policy {package}").stdout, package
+    for package in ("libc6", "openssh-server"):
+        assert "code.forgejo.org" not in guest_a.check(f"apt-cache policy {package}").stdout, package
+
+
+def test_8a_03_signing_key_has_the_recorded_fingerprint(guest_a):
+    out = guest_a.check("gpg --show-keys --with-colons /etc/apt/keyrings/forgejo-apt.asc").stdout
+    assert out.count("\npub:") + out.startswith("pub:") == 1
+    assert f"fpr:::::::::{FORGE_KEY_FINGERPRINT}:" in out
+
+
+def test_8a_04_updates_leave_the_repository_alone(guest_a):
+    # A new version can be a new major version of a service with a database.
+    config = guest_a.check("apt-config dump").stdout
+    patterns = [line for line in config.splitlines() if "Origins-Pattern" in line]
+    assert patterns, config
+    assert not any("forgejo" in line.lower() for line in patterns), patterns
+
+
+@pytest.mark.parametrize("unit", ["quarry-forgejo-setup.service", "forgejo.service"])
+def test_8a_05_units_are_enabled_and_active(forge, unit):
+    assert forge.check(f"systemctl is-enabled {unit}").stdout.strip() == "enabled"
+    assert forge.check(f"systemctl is-active {unit}").stdout.strip() == "active"
+
+
+def test_8a_06_configuration_is_private_and_complete(forge):
+    assert forge.check_sudo(f"stat -c '%a %U:%G' {FORGE_DIR}").stdout.strip() == "750 forgejo:forgejo"
+    assert forge.check_sudo(f"stat -c '%a %U:%G' {FORGE_DIR}/app.ini").stdout.strip() == "600 forgejo:forgejo"
+    config = forge.check_sudo(f"cat {FORGE_DIR}/app.ini").stdout
+    assert re.search(r"^HTTP_ADDR = 127\.0\.0\.1$", config, re.MULTILINE)
+    assert re.search(r"^INSTALL_LOCK = true$", config, re.MULTILINE)
+    assert re.search(r"^DISABLE_REGISTRATION = true$", config, re.MULTILINE)
+    assert not re.search(r"@[A-Z_]+@", config), "a placeholder of the template is still in the file"
+
+
+def test_8a_07_forge_listens_on_the_loopback_interface_only(forge):
+    listeners = forge.check("ss -ltnH 'sport = :3000'").stdout.split()
+    assert "127.0.0.1:3000" in listeners, listeners
+    assert not [item for item in listeners if item.endswith(":3000") and item != "127.0.0.1:3000"], listeners
+
+
+def test_8a_08_installer_and_registration_are_closed(forge):
+    # Without INSTALL_LOCK, the package default shows the install page.
+    install = forge.check(f"curl -s -o /dev/null -w '%{{http_code}} %{{redirect_url}}' {FORGE_URL}/install").stdout
+    assert install.strip() == f"303 {FORGE_URL}/user/login", install
+    code, text = forge_request(forge, "/user/sign_up")
+    assert "Registration is disabled" in text, (code, text[:500])
+    assert forge_request(forge, "/api/v1/version")[0] == 403
+    assert forge_request(forge, "/api/v1/repos/search")[0] == 403
+
+
+def test_8a_09_claude_cannot_read_the_forge_data(forge, settings):
+    for command in (f"ls {FORGE_DIR}", f"test -r {FORGE_DIR}/app.ini", f"test -r {FORGE_DIR}/owner-credentials",
+                    f"test -r {FORGE_DIR}/data/forgejo.db"):
+        assert as_claude(forge, settings, command).returncode != 0, command
+
+
+def test_8a_10_owner_account_exists_and_its_password_is_private(forge, settings):
+    assert forge.check_sudo(f"stat -c '%a %U:%G' {FORGE_DIR}/owner-credentials").stdout.strip() == "600 root:root"
+    credentials = forge.check_sudo(f"cat {FORGE_DIR}/owner-credentials").stdout
+    assert f"user: {settings.admin_user}\n" in credentials
+    password = re.search(r"^password: (\S+)$", credentials, re.MULTILINE).group(1)
+    # The administrator cannot read the file without sudo, and the password
+    # must not be in the journal.
+    assert forge.run(f"cat {FORGE_DIR}/owner-credentials").returncode != 0
+    journal = forge.check_sudo("journalctl --no-pager -u quarry-forgejo-setup.service -u forgejo.service").stdout
+    assert password not in journal
+    # The command runs as the forgejo user, because Forgejo stops for any other
+    # user. The home directory of the administrator has mode 0700, so the
+    # command must not start there.
+    users = forge.check_sudo(
+        f"-u forgejo sh -c 'cd /tmp && /usr/bin/forgejo admin user list --config {FORGE_DIR}/app.ini "
+        f"--work-path {FORGE_DIR}' 2>/dev/null", timeout=60).stdout
+    assert re.search(rf"^\d+\s+{re.escape(settings.admin_user)}\s+\S+\s+true\s+true\b", users, re.MULTILINE), users
+
+
+def test_8a_11_second_setup_run_changes_nothing(forge):
+    before = forge_state(forge)
+    forge.check_sudo("systemctl restart quarry-forgejo-setup.service", timeout=120)
+    assert forge.check("systemctl is-active quarry-forgejo-setup.service").stdout.strip() == "active"
+    assert forge_state(forge) == before
+
+
 # Step 9: reboot of the first machine
 
 @pytest.fixture(scope="module")
-def before_reboot(guest_a, settings):
+def before_reboot(guest_a, settings, forge):
     check_as_claude(guest_a, settings, f"echo marker > {CONFIG_DIR}/marker")
-    return {"key": guest_a.check_sudo(f"ssh-keygen -lf {HOST_KEY}.pub").stdout}
+    return {"key": guest_a.check_sudo(f"ssh-keygen -lf {HOST_KEY}.pub").stdout, "forge": forge_state(guest_a)}
 
 
 @pytest.fixture(scope="module")
@@ -609,11 +740,21 @@ def test_9_03_no_failed_units(guest_a, after_reboot):
     assert failed_units(guest_a) == []
 
 
+def test_9_04_forge_keeps_its_secrets_and_owner(guest_a, after_reboot):
+    wait_for_forge(guest_a)
+    assert forge_state(guest_a) == after_reboot["forge"]
+
+
 # Step 10: a reset of the system disk. The new machine has a new overlay and
 # the same data disk.
 
 @pytest.fixture(scope="module")
-def after_reset(guest_a, settings, make_vm, guest_image, after_reboot):
+def forge_before_reset(guest_a, after_reboot):
+    return forge_state(guest_a)
+
+
+@pytest.fixture(scope="module")
+def after_reset(guest_a, settings, make_vm, guest_image, after_reboot, forge_before_reset):
     check_as_claude(guest_a, settings, "echo marker > ~/home-marker")
     key = guest_a.check_sudo(f"ssh-keygen -lf {HOST_KEY}.pub").stdout
     guest_a.check("sync")
@@ -636,6 +777,14 @@ def test_10_02_config_dir_survives_a_reset(after_reset, settings):
 def test_10_03_home_directory_does_not(after_reset, settings):
     machine, _ = after_reset
     assert as_claude(machine, settings, "test -e ~/home-marker").returncode != 0
+
+
+def test_10_04_forge_survives_a_reset(after_reset, forge_before_reset):
+    # The new overlay has the package files only. The configuration, the
+    # secrets, and the owner are on the data disk, and the setup must keep them.
+    machine, _ = after_reset
+    wait_for_forge(machine)
+    assert forge_state(machine) == forge_before_reset
 
 
 # Step 11: no data disk. The guest must not make host keys on the overlay, and
