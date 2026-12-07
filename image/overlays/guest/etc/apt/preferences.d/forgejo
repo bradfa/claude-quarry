@@ -1,0 +1,17 @@
+# Take the Forgejo server packages from the Forgejo package repository, and
+# nothing else. Without this file, the repository could replace a Debian
+# package. Apt gives the first record that matches a version its priority, and
+# a negative priority prevents the install. The "Package: *" record also blocks
+# forgejo, forgejo-bin, and forgejo-lts-hold, which conflict with the packages
+# that this image uses.
+#
+# The pin matches the host name of the repository, because the origin and
+# label of its Release file have spaces and a colon. Do not pin a version
+# number. A version pin stops the updates.
+Package: forgejo-sqlite forgejo-common
+Pin: origin code.forgejo.org
+Pin-Priority: 500
+
+Package: *
+Pin: origin code.forgejo.org
+Pin-Priority: -1

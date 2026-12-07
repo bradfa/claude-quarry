@@ -476,6 +476,56 @@ actions:
       dpkg -L gh
       gh --version
 
+  # The local forge (see doc/design/forge.md). Debian has no Forgejo package,
+  # so the server comes from the apt repository of the forgejo-deb project on
+  # the server of the Forgejo project. The repository page lists no key
+  # fingerprint. This one is from three downloads on two days by two paths
+  # (see the Signing key section of the design note). The build stops unless
+  # the key file holds exactly that key. The overlay has the pin file, the
+  # drop-in for forgejo.service, the setup script, and the configuration
+  # template. The repository has no origin for unattended-upgrades on purpose:
+  # an upgrade can change the major version of a service that has a database.
+  # The unit of the setup script names the owner account, so the recipe writes
+  # it.
+  - action: run
+    description: Install Forgejo from the Forgejo package repository
+    chroot: true
+    command: |
+      set -e
+      install -v -d -m 0755 /etc/apt/keyrings
+      echo "Downloading the signing key"
+      curl -fsSL https://code.forgejo.org/api/packages/apt/debian/repository.key -o /etc/apt/keyrings/forgejo-apt.asc
+      chmod -v 0644 /etc/apt/keyrings/forgejo-apt.asc
+      keys=$(GNUPGHOME=$(mktemp -d) gpg --show-keys --with-colons /etc/apt/keyrings/forgejo-apt.asc)
+      [ "$(printf '%s\n' "$keys" | grep -c '^pub:')" = 1 ] || { echo "the key file must hold exactly one key" >&2; exit 1; }
+      printf '%s\n' "$keys" | grep -q '^fpr:::::::::FCB7074C127F728604CBB4DD10060884EE42C833:$' ||
+        { echo "the key has the wrong fingerprint" >&2; exit 1; }
+      echo "Writing /etc/apt/sources.list.d/forgejo.list"
+      echo 'deb [arch=amd64 signed-by=/etc/apt/keyrings/forgejo-apt.asc] https://code.forgejo.org/api/packages/apt/debian stable main' > /etc/apt/sources.list.d/forgejo.list
+      apt-get update
+      DEBIAN_FRONTEND=noninteractive apt-get -y install forgejo-sqlite
+      apt-cache policy forgejo-sqlite
+      dpkg -L forgejo-sqlite
+      forgejo --version
+      echo "Writing /etc/systemd/system/quarry-forgejo-setup.service"
+      cat > /etc/systemd/system/quarry-forgejo-setup.service <<'EOF'
+      [Unit]
+      Description=Prepare the Forgejo data and the owner account
+      RequiresMountsFor=/data
+      ConditionPathIsMountPoint=/data
+      Before=forgejo.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/quarry-forgejo-setup '{{ $admin_user }}' '{{ $admin_user }}@{{ $guest_name }}.localdomain'
+
+      [Install]
+      WantedBy=multi-user.target
+      EOF
+      systemctl enable quarry-forgejo-setup.service forgejo.service
+      systemctl is-enabled quarry-forgejo-setup.service forgejo.service
+
   # The base system installs ifupdown. systemd-networkd manages the network
   # in this guest, and two network managers must not run together. This step
   # comes after all package installs, so no later install brings it back.

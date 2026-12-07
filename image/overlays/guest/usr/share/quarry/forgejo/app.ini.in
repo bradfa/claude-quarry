@@ -1,0 +1,52 @@
+# Template of the Forgejo configuration (see doc/design/forge.md).
+# quarry-forgejo-setup fills the placeholders at the first boot with the
+# generated secrets, and writes the result to @DATA@/app.ini. The secrets must
+# differ for each guest, so they are not in the image.
+#
+# The package default is an empty file. With an empty file, Forgejo listens on
+# 0.0.0.0:3000 and serves its install page (seen with Forgejo 17.0.2), so that
+# anyone who can reach the guest could make the first administrator.
+
+APP_NAME = Quarry forge
+RUN_USER = forgejo
+RUN_MODE = prod
+WORK_PATH = @DATA@
+
+[server]
+PROTOCOL = http
+; Loopback only. The owner uses an SSH tunnel.
+HTTP_ADDR = 127.0.0.1
+HTTP_PORT = 3000
+ROOT_URL = http://127.0.0.1:3000/
+; Git goes over HTTP. No second service to secure.
+DISABLE_SSH = true
+START_SSH_SERVER = false
+LFS_START_SERVER = false
+OFFLINE_MODE = true
+
+[database]
+DB_TYPE = sqlite3
+PATH = @DATA@/data/forgejo.db
+
+[repository]
+ROOT = @DATA@/repositories
+
+[security]
+INSTALL_LOCK = true
+SECRET_KEY = @SECRET_KEY@
+INTERNAL_TOKEN = @INTERNAL_TOKEN@
+
+[oauth2]
+JWT_SECRET = @JWT_SECRET@
+
+[service]
+DISABLE_REGISTRATION = true
+REQUIRE_SIGNIN_VIEW = true
+
+[picture]
+; Gravatar would make the guest fetch images from the internet.
+DISABLE_GRAVATAR = true
+ENABLE_FEDERATED_AVATAR = false
+
+[actions]
+ENABLED = false

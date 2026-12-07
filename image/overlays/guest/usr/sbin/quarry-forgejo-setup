@@ -1,0 +1,87 @@
+#!/bin/bash
+# Prepare the Forgejo data on the data disk, and make the owner account.
+# Usage: quarry-forgejo-setup OWNER_NAME OWNER_EMAIL
+#
+# The unit quarry-forgejo-setup.service runs this script as root before
+# forgejo.service (see doc/design/forge.md). Each run does only the steps that
+# are not done yet, so a reboot changes nothing.
+set -euo pipefail
+
+owner=${1:?missing owner name}
+email=${2:?missing owner email}
+
+data=/data/forgejo
+conf=$data/app.ini
+creds=$data/owner-credentials
+template=/usr/share/quarry/forgejo/app.ini.in
+
+# Forgejo stops if the current user is not the RUN_USER of its configuration.
+forgejo() {
+    runuser -u forgejo -- /usr/bin/forgejo "$@"
+}
+
+# The sed command below uses | as the delimiter, so the secrets must not
+# contain it, nor & or a backslash.
+secret() {
+    local value
+    value=$(forgejo generate secret "$1")
+    [[ $value =~ ^[A-Za-z0-9._-]+$ ]] || { echo "unexpected characters in the secret $1" >&2; exit 1; }
+    printf '%s' "$value"
+}
+
+# Only the forgejo user may read the configuration, the database, and the
+# repositories. The Claude account must not.
+install -d -m 0750 -o forgejo -g forgejo "$data" "$data/data" "$data/repositories"
+
+if [ ! -e "$conf" ]; then
+    echo "Writing $conf"
+    secret_key=$(secret SECRET_KEY)
+    internal_token=$(secret INTERNAL_TOKEN)
+    jwt_secret=$(secret JWT_SECRET)
+    # Write to a new file and rename it, so that an interrupted run leaves no
+    # half-written configuration. The umask keeps the secrets private from the
+    # first write.
+    (
+        umask 077
+        sed -e "s|@DATA@|$data|g" \
+            -e "s|@SECRET_KEY@|$secret_key|" \
+            -e "s|@INTERNAL_TOKEN@|$internal_token|" \
+            -e "s|@JWT_SECRET@|$jwt_secret|" \
+            "$template" > "$conf.new"
+    )
+    if grep -q '@[A-Z_]*@' "$conf.new"; then
+        echo "the template has a placeholder that this script does not fill" >&2
+        rm -f "$conf.new"
+        exit 1
+    fi
+    chown forgejo:forgejo "$conf.new"
+    mv "$conf.new" "$conf"
+fi
+
+# Run the migration at each boot. It does nothing when the database is
+# current, and it makes the database after a new install.
+echo "Migrating the database"
+forgejo migrate --config "$conf" --work-path "$data"
+
+if [ ! -e "$creds" ]; then
+    echo "Making the owner account $owner"
+    # The generated password is on stdout, and the script must not print it.
+    # If this step fails after the account exists, a later run fails because the
+    # account exists. Reset the password then with: forgejo admin user
+    # change-password.
+    output=$(forgejo admin user create --config "$conf" --work-path "$data" \
+        --admin --username "$owner" --email "$email" --random-password)
+    password=$(printf '%s\n' "$output" | sed -n "s/^generated random password is '\(.*\)'\$/\1/p")
+    [ -n "$password" ] || { echo "no password in the output of forgejo admin user create" >&2; exit 1; }
+    (
+        umask 077
+        {
+            echo "url: http://127.0.0.1:3000/"
+            echo "user: $owner"
+            echo "password: $password"
+            echo "The first login asks for a new password. This file keeps the old one."
+        } > "$creds.new"
+    )
+    chown root:root "$creds.new"
+    mv "$creds.new" "$creds"
+fi
