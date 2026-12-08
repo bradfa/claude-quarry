@@ -5,16 +5,24 @@
 # The data disk is a separate raw file. A reset replaces the overlay and keeps
 # the data disk (see doc/design/guest-storage.md). The domain has a fixed MAC
 # address, and the quarry network gives that MAC a fixed IP address.
+#
+# The guest gets the PCI devices that the file /etc/quarry/guest-pci-devices
+# lists, and the devices of the --pci options (see doc/design/passthrough.md).
 set -euo pipefail
 
 readonly images_dir=/var/lib/libvirt/images
 readonly name_file=/etc/quarry/guest-name
+readonly pci_file=/etc/quarry/guest-pci-devices
 readonly mac=52:54:00:71:00:10
 readonly virsh_uri=qemu:///system
 
 name=quarry-guest
 overlay=
 data=
+# The PCI addresses of the guest in the full form, without duplicates, and an
+# index of the same addresses. collect_pci fills them.
+declare -a pci_list=()
+declare -A pci_wanted=()
 # Set to 1 when create has finished. The exit trap removes the new disk files
 # of a create that did not finish.
 create_done=0
@@ -26,12 +34,13 @@ Usage: sudo quarry-guest COMMAND [OPTIONS]
 Every command needs root. Run it with sudo.
 
 Commands:
-  create --base FILE [--memory MIB] [--vcpus N] [--data-size GIB]
+  create --base FILE [--memory MIB] [--vcpus N] [--data-size GIB] [--pci ADDRESS]
         Make the system overlay of FILE and an empty data disk, and define the
         guest. FILE is a raw image. The defaults are 10240 MiB, 6 vCPUs, and
         200 GiB. It does not start the guest.
-  start
-        Start the guest.
+  start [--pci ADDRESS]
+        Start the guest. First it makes the PCI devices in the definition of
+        the guest match the PCI list (see below).
   stop [--timeout SECONDS]
         Ask the guest to shut down. Force it off after the timeout (120).
   reset [--base FILE]
@@ -42,7 +51,18 @@ Commands:
         copy shares its blocks with the data disk (reflink), so it needs
         almost no space. It prints the name of the copy.
   status
-        Show the state of the guest and the names of its disks.
+        Show the state of the guest, the names of its disks, and its PCI
+        devices.
+
+PCI devices:
+  The guest gets the devices that /etc/quarry/guest-pci-devices lists (one
+  address per line, as lspci prints it, for example 02:00.0) and the devices of
+  the --pci options. Use --pci more than once for more devices. The command
+  stops with an error when a device does not exist, or when the guest must not
+  have it: a bridge, a storage or display controller, the card of the default
+  route, or a device that shares its IOMMU group with a device that is not in
+  the list. Each start makes the definition of the guest match the list, so an
+  edit of the file needs no new create.
 EOF
 }
 
@@ -98,8 +118,191 @@ base_of_overlay() {
     qemu-img info -U "$overlay" | sed -n 's/^backing file: //p'
 }
 
+# The PCI address in the full form (0000:02:00.0). lspci prints the short form
+# for a device in domain 0000.
+normalize_pci() {
+    local address=${1,,}
+    [[ $address =~ ^([0-9a-f]{4}:)?[0-9a-f]{2}:[01][0-9a-f]\.[0-7]$ ]] ||
+        die "not a PCI address: $1. Use the form of lspci, for example 02:00.0"
+    [[ $address == *:*:* ]] || address=0000:$address
+    echo "$address"
+}
+
+add_pci() {
+    local address
+    address=$(normalize_pci "$1") || exit 1
+    [[ -z ${pci_wanted[$address]:-} ]] || return 0
+    pci_wanted[$address]=1
+    pci_list+=("$address")
+}
+
+# Fill pci_list from the file and from the addresses in the arguments.
+collect_pci() {
+    local line address
+    pci_list=()
+    pci_wanted=()
+    if [[ -e $pci_file ]]; then
+        while IFS= read -r line || [[ -n $line ]]; do
+            line=${line%%#*}
+            read -r line <<<"$line"
+            [[ -z $line ]] || add_pci "$line"
+        done <"$pci_file"
+    fi
+    for address in "$@"; do
+        add_pci "$address"
+    done
+}
+
+# The first two digits of the class code: 01 storage, 03 display, 06 bridge.
+pci_class() {
+    local class
+    read -r class <"/sys/bus/pci/devices/$1/class"
+    echo "${class:2:2}"
+}
+
+# Stop with a clear message when the guest must not have the device, or when
+# QEMU could not give it to the guest.
+check_pci_device() {
+    local address=$1 device=/sys/bus/pci/devices/$1 member interface
+    [[ -d $device ]] || die "the PCI device $address does not exist. Run lspci to see the addresses"
+    case $(pci_class "$address") in
+        01) die "the PCI device $address is a storage controller. The host can need it for its disks" ;;
+        03) die "the PCI device $address is a display controller. The host can need it for its console" ;;
+        06) die "the PCI device $address is a bridge. The guest cannot have a bridge" ;;
+    esac
+    # The guest has no use for the network card that the host reaches the
+    # network with, and the host would lose its network.
+    while read -r interface; do
+        [[ $(readlink -f "/sys/class/net/$interface/device") != "$(readlink -f "$device")" ]] ||
+            die "the PCI device $address is the network card $interface of the default route of the host"
+    done < <({ ip -o -4 route show default; ip -o -6 route show default; } | sed -n 's/.* dev \([^ ]*\).*/\1/p')
+    [[ -d $device/iommu_group ]] ||
+        die "the PCI device $address is not in an IOMMU group. Turn on VT-d in the firmware"
+    # VFIO needs every device of a group. A bridge is the exception: the host
+    # keeps it.
+    for member in "$device"/iommu_group/devices/*; do
+        member=${member##*/}
+        [[ $member != "$address" && -z ${pci_wanted[$member]:-} ]] || continue
+        [[ $(pci_class "$member") == 06 ]] ||
+            die "the PCI device $address shares its IOMMU group with $member. Add $member to the list too, or move the card to another slot"
+    done
+}
+
+check_pci_devices() {
+    local address
+    for address in "${pci_list[@]}"; do
+        check_pci_device "$address"
+    done
+}
+
+# One libvirt hostdev. With managed='yes', libvirt takes the device from its
+# host driver at the start of the guest and gives it back at the stop.
+hostdev_xml() {
+    local address=$1
+    cat <<EOF
+    <hostdev mode='subsystem' type='pci' managed='yes'>
+      <source>
+        <address domain='0x${address:0:4}' bus='0x${address:5:2}' slot='0x${address:8:2}' function='0x${address:11:1}'/>
+      </source>
+    </hostdev>
+EOF
+}
+
+# Make the stored definition of the guest have the hostdev entries of pci_list,
+# and no other PCI hostdev. An entry that stays is not changed, because libvirt
+# gives the guest side of the device a PCI address, and the guest could name
+# its network card differently if that address changed.
+sync_hostdevs() {
+    local current updated='' line block='' address='' inside=0 xml_file re
+    local -A present=()
+    re="^[[:space:]]*<address domain='0x([0-9a-f]{4})' bus='0x([0-9a-f]{2})' slot='0x([0-9a-f]{2})' function='0x([0-7])'/>\$"
+    current=$(virsh_system dumpxml --inactive "$name")
+    while IFS= read -r line; do
+        if ((inside)); then
+            block+=$line$'\n'
+            # The address of the host side has no type attribute. The address
+            # of the guest side has one.
+            if [[ $line =~ $re ]]; then
+                address=${BASH_REMATCH[1]}:${BASH_REMATCH[2]}:${BASH_REMATCH[3]}.${BASH_REMATCH[4]}
+            fi
+            if [[ $line == *'</hostdev>'* ]]; then
+                inside=0
+                if [[ -n $address && -n ${pci_wanted[$address]:-} ]]; then
+                    updated+=$block
+                    present[$address]=1
+                fi
+            fi
+        elif [[ $line == *"<hostdev mode='subsystem' type='pci'"* ]]; then
+            inside=1
+            block=$line$'\n'
+            address=
+        else
+            if [[ $line == *'</devices>'* ]]; then
+                for address in "${pci_list[@]}"; do
+                    [[ -n ${present[$address]:-} ]] || updated+=$(hostdev_xml "$address")$'\n'
+                done
+            fi
+            updated+=$line$'\n'
+        fi
+    done <<<"$current"
+    # The here string adds one new line to the text, which the command
+    # substitution had cut.
+    [[ $updated != "$current"$'\n' ]] || return 0
+    xml_file=$(mktemp)
+    printf '%s' "$updated" >"$xml_file"
+    virsh_system define "$xml_file" >/dev/null
+    rm -f -- "$xml_file"
+}
+
+# The PCI addresses in the stored definition of the guest, one for each line.
+defined_pci() {
+    virsh_system dumpxml --inactive "$name" |
+        sed -n "/<hostdev mode='subsystem' type='pci'/,/<\/hostdev>/ s/^ *<address domain='0x\([0-9a-f]*\)' bus='0x\([0-9a-f]*\)' slot='0x\([0-9a-f]*\)' function='0x\([0-7]\)'\/>\$/\1:\2:\3.\4/p"
+}
+
+show_pci() {
+    local address group driver description in_definition
+    local -A defined=()
+    if domain_exists; then
+        while read -r address; do
+            [[ -z $address ]] || defined[$address]=1
+        done < <(defined_pci)
+    fi
+    collect_pci
+    echo "pci list: $pci_file"
+    if ((${#pci_list[@]} == 0 && ${#defined[@]} == 0)); then
+        echo "pci devices: none"
+        return 0
+    fi
+    echo "pci devices:"
+    for address in "${pci_list[@]}"; do
+        if [[ ! -d /sys/bus/pci/devices/$address ]]; then
+            echo "  $address is not on this host"
+            continue
+        fi
+        description=$(lspci -nn -s "$address" 2>/dev/null || true)
+        group=none
+        [[ ! -e /sys/bus/pci/devices/$address/iommu_group ]] ||
+            group=$(basename "$(readlink -f "/sys/bus/pci/devices/$address/iommu_group")")
+        driver=none
+        [[ ! -e /sys/bus/pci/devices/$address/driver ]] ||
+            driver=$(basename "$(readlink -f "/sys/bus/pci/devices/$address/driver")")
+        in_definition=no
+        [[ -z ${defined[$address]:-} ]] || in_definition=yes
+        echo "  ${description:-$address}"
+        echo "      address $address, IOMMU group $group, driver $driver, in the definition of the guest: $in_definition"
+    done
+    for address in "${!defined[@]}"; do
+        [[ -n ${pci_wanted[$address]:-} ]] ||
+            echo "  $address is in the definition of the guest only. The next start removes it"
+    done
+}
+
 domain_xml() {
-    local memory=$1 vcpus=$2
+    local memory=$1 vcpus=$2 hostdevs='' address
+    for address in "${pci_list[@]}"; do
+        hostdevs+=$(hostdev_xml "$address")$'\n'
+    done
     # The firmware selection and the enrolled keys give the Secure Boot that
     # the guest image needs: the guest boots through the signed shim. SMM must
     # be on for the Secure Boot firmware. host-passthrough gives the guest the
@@ -157,7 +360,7 @@ domain_xml() {
       <backend model='random'>/dev/urandom</backend>
     </rng>
     <memballoon model='none'/>
-  </devices>
+${hostdevs}  </devices>
 </domain>
 EOF
 }
@@ -170,12 +373,14 @@ remove_unfinished_create() {
 
 cmd_create() {
     local base='' memory=10240 vcpus=6 data_gib=200 xml_file
+    local -a extra_pci=()
     while (( $# > 0 )); do
         case $1 in
             --base) need_value "$1" $#; base=$2; shift 2 ;;
             --memory) need_value "$1" $#; memory=$2; shift 2 ;;
             --vcpus) need_value "$1" $#; vcpus=$2; shift 2 ;;
             --data-size) need_value "$1" $#; data_gib=$2; shift 2 ;;
+            --pci) need_value "$1" $#; extra_pci+=("$2"); shift 2 ;;
             *) die "unknown option for create: $1" ;;
         esac
     done
@@ -188,6 +393,8 @@ cmd_create() {
 
     domain_exists && die "the guest $name exists already"
     [[ ! -e $overlay && ! -e $data ]] || die "the disk files exist already: $overlay, $data"
+    collect_pci "${extra_pci[@]}"
+    check_pci_devices
 
     install -d -m 0755 "$images_dir"
     trap remove_unfinished_create EXIT
@@ -207,7 +414,21 @@ cmd_create() {
 }
 
 cmd_start() {
+    local -a extra_pci=()
+    while (( $# > 0 )); do
+        case $1 in
+            --pci) need_value "$1" $#; extra_pci+=("$2"); shift 2 ;;
+            *) die "unknown option for start: $1" ;;
+        esac
+    done
     require_domain
+    # A guest that runs has its devices already, and virsh tells that it is
+    # active.
+    if [[ $(domain_state) == "shut off" ]]; then
+        collect_pci "${extra_pci[@]}"
+        check_pci_devices
+        sync_hostdevs
+    fi
     virsh_system start "$name" >/dev/null
 }
 
@@ -284,6 +505,7 @@ cmd_status() {
     echo "system disk: $overlay"
     echo "base image: ${base:-none}"
     echo "data disk: $data"
+    show_pci
 }
 
 main() {

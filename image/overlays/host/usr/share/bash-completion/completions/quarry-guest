@@ -14,13 +14,14 @@ _quarry_guest() {
             _filedir
             return
             ;;
-        --memory | --vcpus | --data-size | --timeout)
+        --memory | --vcpus | --data-size | --timeout | --pci)
             return
             ;;
     esac
 
     case ${words[1]} in
-        create) opts="--base --memory --vcpus --data-size" ;;
+        create) opts="--base --memory --vcpus --data-size --pci" ;;
+        start) opts="--pci" ;;
         stop) opts="--timeout" ;;
         reset) opts="--base" ;;
         *) return ;;
