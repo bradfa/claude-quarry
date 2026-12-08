@@ -55,14 +55,14 @@ Commands:
         devices.
 
 PCI devices:
-  The guest gets the devices that /etc/quarry/guest-pci-devices lists (one
-  address per line, as lspci prints it, for example 02:00.0) and the devices of
-  the --pci options. Use --pci more than once for more devices. The command
-  stops with an error when a device does not exist, or when the guest must not
-  have it: a bridge, a storage or display controller, the card of the default
-  route, or a device that shares its IOMMU group with a device that is not in
-  the list. Each start makes the definition of the guest match the list, so an
-  edit of the file needs no new create.
+The guest gets the devices that /etc/quarry/guest-pci-devices lists (one
+address per line, as lspci prints it, for example 02:00.0) and the devices of
+the --pci options. Use --pci more than once for more devices. The command
+stops with an error when a device does not exist, or when the guest must not
+have it: a bridge, a storage or display controller, the card of the default
+route, or a device that shares its IOMMU group with a device that is not in
+the list. Each start makes the definition of the guest match the list, so an
+edit of the file needs no new create.
 EOF
 }
 
@@ -163,7 +163,7 @@ pci_class() {
 # Stop with a clear message when the guest must not have the device, or when
 # QEMU could not give it to the guest.
 check_pci_device() {
-    local address=$1 device=/sys/bus/pci/devices/$1 member interface
+    local address=$1 device=/sys/bus/pci/devices/$1 member interface pci_path nic_path
     [[ -d $device ]] || die "the PCI device $address does not exist. Run lspci to see the addresses"
     case $(pci_class "$address") in
         01) die "the PCI device $address is a storage controller. The host can need it for its disks" ;;
@@ -172,8 +172,12 @@ check_pci_device() {
     esac
     # The guest has no use for the network card that the host reaches the
     # network with, and the host would lose its network.
+    # The device link of a virtio interface points to a virtio device below
+    # the PCI device, so a path below the PCI device counts too.
+    pci_path=$(readlink -f "$device")
     while read -r interface; do
-        [[ $(readlink -f "/sys/class/net/$interface/device") != "$(readlink -f "$device")" ]] ||
+        nic_path=$(readlink -f "/sys/class/net/$interface/device")
+        [[ $nic_path != "$pci_path" && $nic_path != "$pci_path"/* ]] ||
             die "the PCI device $address is the network card $interface of the default route of the host"
     done < <({ ip -o -4 route show default; ip -o -6 route show default; } | sed -n 's/.* dev \([^ ]*\).*/\1/p')
     [[ -d $device/iommu_group ]] ||

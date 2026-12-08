@@ -284,7 +284,9 @@ def test_3_03b_start_refuses_a_device_that_the_guest_must_not_have(host, address
 
 def test_3_03c_start_refuses_the_card_of_the_default_route(host):
     interface = host.check(r"ip -o -4 route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1").stdout.strip()
-    address = host.check(f"basename $(readlink -f /sys/class/net/{interface}/device)").stdout.strip()
+    # The device link of a virtio interface ends in a virtio device. The PCI
+    # device is the last PCI address in the path.
+    address = host.check(f"readlink -f /sys/class/net/{interface}/device | grep -oE '[0-9a-f]{{4}}:[0-9a-f]{{2}}:[0-9a-f]{{2}}\\.[0-7]' | tail -n 1").stdout.strip()
     result = host.sudo(f"quarry-guest start --pci {address}")
     assert result.returncode != 0
     assert "default route" in result.stderr, result.stderr
