@@ -64,6 +64,17 @@ MIRROR=http://deb.debian.org/debian/
 # The build fails if the shim does not have a signature to remove.
 SHIM_REMOVE_SIGNATURE=none
 
+# PCI devices that the host gives to the guest (PCI passthrough), as lspci
+# prints the addresses, separated by spaces. The domain is optional. Example:
+# the Ethernet card for the board network and a USB controller card:
+#   GUEST_PCI_DEVICES=02:00.0 03:00.0
+# The host image writes the list to /etc/quarry/guest-pci-devices. Edit that
+# file on the host when a card changes. Do not list the Ethernet card of the
+# host uplink or the onboard USB controller, because the host needs them.
+# quarry-guest checks the list when the guest starts. Leave the value empty for
+# no devices.
+GUEST_PCI_DEVICES=
+
 # The settings below are for the guest image. The guest image has two users:
 # the Claude account and ADMIN_USER. Both use the key of ADMIN_USER. Only
 # ADMIN_USER gets sudo. SUDO_MODE and KERNEL_CMDLINE_EXTRA also apply to it.

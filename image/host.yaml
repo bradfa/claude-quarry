@@ -13,6 +13,7 @@
 {{- $sudo_mode := or .sudo_mode "agent" }}
 {{- $host_name := or .host_name "quarry-host" }}
 {{- $guest_name := or .guest_name "quarry-guest" }}
+{{- $guest_pci_devices := or .guest_pci_devices "" }}
 {{- $image_size := or .image_size "34GB" }}
 {{- $mirror := or .mirror "http://deb.debian.org/debian/" }}
 {{- $kernel_cmdline_extra := or .kernel_cmdline_extra "" }}
@@ -161,6 +162,28 @@ actions:
       echo '{{ $guest_name }}' > /etc/quarry/guest-name
       echo "Adding the guest to /etc/hosts"
       echo '10.250.0.10 {{ $guest_name }}' >> /etc/hosts
+
+  # quarry-guest reads this file at each create and start. An edit on the host
+  # takes effect at the next start, with no rebuild. The value comes from
+  # build.sh, which checks the format, and the loop checks it again.
+  - action: run
+    description: Write the list of PCI devices for the guest
+    chroot: true
+    command: |
+      set -e
+      echo "Writing /etc/quarry/guest-pci-devices"
+      install -v -d /etc/quarry
+      {
+        echo "# PCI devices that quarry-guest gives to the guest, one address per line."
+        echo "# The format is the one of lspci, for example 02:00.0. Empty lines and"
+        echo "# lines that start with # are ignored. The change takes effect at the next"
+        echo "# quarry-guest start."
+        for address in {{ $guest_pci_devices }}; do
+          echo "$address" | grep -Eq '^([0-9a-f]{4}:)?[0-9a-f]{2}:[01][0-9a-f]\.[0-7]$' || { echo "bad PCI address: $address" >&2; exit 1; }
+          echo "$address"
+        done
+      } > /etc/quarry/guest-pci-devices
+      cat /etc/quarry/guest-pci-devices
 
   - action: run
     description: Set host name, locale, and time zone

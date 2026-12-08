@@ -48,7 +48,7 @@ load_config() {
         case $key in
             ADMIN_USER | ADMIN_SSH_KEY_FILE | SUDO_MODE | HOST_NAME | IMAGE_SIZE | INSTALLER_SIZE | MIRROR | KERNEL_CMDLINE_EXTRA) ;;
             CLAUDE_USER | CLAUDE_CODE_CHANNEL | GUEST_NAME | GUEST_IMAGE_SIZE | GUEST_EXTRA_PACKAGES) ;;
-            SHIM_REMOVE_SIGNATURE) ;;
+            SHIM_REMOVE_SIGNATURE | GUEST_PCI_DEVICES) ;;
             *) die "unknown setting in $file: $key" ;;
         esac
         [[ -n ${!key:-} ]] || printf -v "$key" '%s' "$value"
@@ -80,6 +80,7 @@ prompt_for ADMIN_SSH_KEY_FILE "Path to the SSH public key file for the administr
 : "${GUEST_IMAGE_SIZE:=32GB}"
 : "${GUEST_EXTRA_PACKAGES:=}"
 : "${SHIM_REMOVE_SIGNATURE:=none}"
+: "${GUEST_PCI_DEVICES:=}"
 
 # The recipe repeats these checks, so a typo fails in seconds and not after
 # a debootstrap run.
@@ -103,6 +104,11 @@ prompt_for ADMIN_SSH_KEY_FILE "Path to the SSH public key file for the administr
 [[ $GUEST_NAME =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] ||
     die "GUEST_NAME is not a valid host name"
 [[ $GUEST_IMAGE_SIZE =~ ^[0-9]+GB$ ]] || die "GUEST_IMAGE_SIZE must look like 32GB"
+# PCI addresses as lspci prints them, with or without the domain. quarry-guest
+# checks that each device exists and that the guest may have it.
+pci_re='[0-9a-f]{4}:[0-9a-f]{2}:[01][0-9a-f]\.[0-7]|[0-9a-f]{2}:[01][0-9a-f]\.[0-7]'
+[[ -z $GUEST_PCI_DEVICES || $GUEST_PCI_DEVICES =~ ^($pci_re)( ($pci_re))*$ ]] ||
+    die "GUEST_PCI_DEVICES must be PCI addresses, for example 02:00.0, separated by one space"
 # Debian package names, separated by one space. A name does not start with a
 # hyphen, so it cannot be an option of apt-get.
 [[ -z $GUEST_EXTRA_PACKAGES || $GUEST_EXTRA_PACKAGES =~ ^[a-z0-9][a-z0-9.+-]*( [a-z0-9][a-z0-9.+-]*)*$ ]] ||
@@ -140,6 +146,7 @@ build_host() {
         -t "sudo_mode:$SUDO_MODE" \
         -t "host_name:$HOST_NAME" \
         -t "guest_name:$GUEST_NAME" \
+        -t "guest_pci_devices:$GUEST_PCI_DEVICES" \
         -t "image_size:$IMAGE_SIZE" \
         -t "mirror:$MIRROR" \
         -t "kernel_cmdline_extra:$KERNEL_CMDLINE_EXTRA" \
