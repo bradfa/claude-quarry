@@ -56,6 +56,9 @@ def guest_a(make_vm, guest_image, work_dir):
     make_data_disk(data_disk)
     machine = make_guest(make_vm, guest_image, "guest-a", data_disk)
     machine.data_disk = data_disk
+    # The second NIC stands in for the passthrough Ethernet card: it is not a
+    # virtio NIC, and it must get the address of the board network.
+    machine.extra_args += ["-nic", "user,model=e1000e"]
     with machine.running():
         yield machine
 
@@ -135,12 +138,35 @@ def test_3_05_host_name(guest_a, settings):
     assert guest_a.check("hostname").stdout.strip() == settings.guest_name
 
 
-def test_3_06_network_configured(guest_a):
+def wired_links(guest_a):
+    """The en* links as a dictionary: the name of the network file for each
+    link name."""
     links = [line.split() for line in guest_a.check("networkctl list --no-legend").stdout.splitlines()]
-    wired = [link for link in links if link[1].startswith("en")]
-    assert len(wired) == 1, f"expected one en* link, found {links}"
-    assert wired[0][3:5] == ["routable", "configured"]
-    assert "10-wired.network" in guest_a.check(f"networkctl status {wired[0][1]}").stdout
+    names = [link[1] for link in links if link[1].startswith("en")]
+    files = {}
+    for name in names:
+        status = guest_a.check(f"networkctl status {name}").stdout
+        files[name] = next((file for file in ("05-board.network", "10-wired.network") if file in status), None)
+    return files
+
+
+def test_3_06_network_configured(guest_a):
+    files = wired_links(guest_a)
+    assert sorted(files.values()) == ["05-board.network", "10-wired.network"], files
+    uplink = next(name for name, file in files.items() if file == "10-wired.network")
+    state = next(line.split() for line in guest_a.check("networkctl list --no-legend").stdout.splitlines()
+                 if line.split()[1] == uplink)
+    assert state[3:5] == ["routable", "configured"], state
+
+
+def test_3_06a_board_network_has_the_static_address(guest_a):
+    files = wired_links(guest_a)
+    board = next(name for name, file in files.items() if file == "05-board.network")
+    # One address: no DHCP lease, no link-local address.
+    assert guest_a.check(f"ip -o addr show dev {board} scope global").stdout.split()[3] == "10.250.1.1/24"
+    assert guest_a.check(f"ip -o addr show dev {board}").stdout.count("inet") == 1
+    routes = guest_a.check("ip route show default").stdout
+    assert board not in routes, routes
 
 
 def test_3_07_resolv_conf_link(guest_a):
