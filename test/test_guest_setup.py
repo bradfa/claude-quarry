@@ -23,6 +23,7 @@ NETWORK = "quarry"
 BRIDGE = "virbr-quarry"
 IMAGES_DIR = "/var/lib/libvirt/images"
 GUEST_ADDRESS = "10.250.0.10"
+PCI_LIST = "/etc/quarry/guest-pci-devices"
 
 # The test host gets the guest image as a second, read-only disk, and
 # quarry-guest uses it as the base image of the guest. Virtio drives get their
@@ -42,7 +43,13 @@ GUEST_BOOT_TIMEOUT = 900
 @pytest.fixture(scope="module")
 def host(make_vm, host_image, guest_image):
     machine = make_vm("setup-host", host_image, resize="100G", memory=4096)
-    machine.extra_args = ["-drive", f"if=virtio,format=raw,readonly=on,file={guest_image}"]
+    # The virtual IOMMU gives each PCI device an IOMMU group, and the USB
+    # controller is a device that the guest may have. quarry-guest does not give
+    # a device without a group to the guest. The caching mode is the one that VFIO
+    # needs in a nested guest. Neither device is a disk, so the disk order
+    # above stays.
+    machine.extra_args = ["-drive", f"if=virtio,format=raw,readonly=on,file={guest_image}",
+                          "-device", "intel-iommu,caching-mode=on", "-device", "qemu-xhci"]
     with machine.running():
         yield machine
 
@@ -198,7 +205,8 @@ def complete(host, line):
 
 @pytest.mark.parametrize("line, expected", [
     ("quarry-guest st", ["start", "status", "stop"]),
-    ("quarry-guest create --", ["--base", "--data-size", "--memory", "--vcpus"]),
+    ("quarry-guest create --", ["--base", "--data-size", "--memory", "--pci", "--vcpus"]),
+    ("quarry-guest start --", ["--pci"]),
     ("quarry-guest reset --", ["--base"]),
     ("quarry-guest stop --", ["--timeout"]),
     ("quarry-guest reset --base /etc/quarry/guest-n", ["/etc/quarry/guest-name"]),
@@ -221,6 +229,24 @@ def test_3_01c_completion_matches_the_usage_text(host):
     assert offered_options == options, (offered_options, options)
 
 
+def test_3_01d_pci_list_file_has_no_device_by_default(host):
+    lines = host.check(f"cat {PCI_LIST}").stdout.splitlines()
+    devices = [line for line in lines if line.strip() and not line.startswith("#")]
+    assert devices == [], devices
+
+
+@pytest.mark.parametrize("address, message", [
+    ("02:00.9", "not a PCI address"),
+    ("ff:00.0", "does not exist"),
+])
+def test_3_01e_create_checks_the_pci_devices_first(host, settings, address, message):
+    result = host.sudo(f"quarry-guest create --base {BASE_DISK} --pci {address}")
+    assert result.returncode != 0
+    assert message in result.stderr, result.stderr
+    assert host.sudo(f"{VIRSH} dominfo {settings.guest_name}").returncode != 0, "the guest is defined"
+    assert host.sudo(f"ls {IMAGES_DIR}/{settings.guest_name}-system.qcow2").returncode != 0, "a disk file exists"
+
+
 def test_3_02_create(host, settings):
     host.check_sudo(f"quarry-guest create --base {BASE_DISK} --memory 1024 --vcpus 1 --data-size 2")
     status = host.check_sudo("quarry-guest status").stdout
@@ -234,6 +260,35 @@ def test_3_03_create_twice_fails(host):
     result = host.sudo(f"quarry-guest create --base {BASE_DISK}")
     assert result.returncode != 0
     assert "exists already" in result.stderr, result.stderr
+
+
+def test_3_03a_status_has_no_pci_device(host):
+    status = host.check_sudo("quarry-guest status").stdout
+    assert "pci devices: none" in status, status
+
+
+# The test host is a q35 machine. Its host bridge (00:00.0) and its SATA
+# controller (00:1f.2) are always there.
+@pytest.mark.parametrize("address, message", [
+    ("02:00.9", "not a PCI address"),
+    ("ff:00.0", "does not exist"),
+    ("00:00.0", "is a bridge"),
+    ("00:1f.2", "is a storage controller"),
+])
+def test_3_03b_start_refuses_a_device_that_the_guest_must_not_have(host, address, message):
+    result = host.sudo(f"quarry-guest start --pci {address}")
+    assert result.returncode != 0
+    assert message in result.stderr, result.stderr
+    assert "state: shut off" in host.check_sudo("quarry-guest status").stdout
+
+
+def test_3_03c_start_refuses_the_card_of_the_default_route(host):
+    interface = host.check(r"ip -o -4 route show default | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1").stdout.strip()
+    address = host.check(f"basename $(readlink -f /sys/class/net/{interface}/device)").stdout.strip()
+    result = host.sudo(f"quarry-guest start --pci {address}")
+    assert result.returncode != 0
+    assert "default route" in result.stderr, result.stderr
+    assert "state: shut off" in host.check_sudo("quarry-guest status").stdout
 
 
 def test_3_04_start_and_log_in(host, settings):
@@ -270,6 +325,53 @@ def test_3_06_snapshot_copies_the_data_disk(host, settings):
     sizes = [host.check_sudo(f"stat -c %s {path}").stdout.strip() for path in (data, copy)]
     assert sizes[0] == sizes[1], sizes
     assert host.check_sudo(f"blkid -s LABEL -o value {copy}").stdout.strip() == "data"
+
+
+# The tests of the PCI list change the list file. They end with a stopped guest
+# that has no PCI device, as step 4 needs it.
+
+def set_pci_list(host, *lines):
+    text = "".join(f"{line}\n" for line in lines)
+    # The forwarded agent is for the agent mode of sudo.
+    host.check(f"printf %s {shlex.quote(text)} | sudo tee {PCI_LIST} >/dev/null", forward_agent=True)
+
+
+def usb_controller(host):
+    """The PCI address of the virtual USB controller of the test host."""
+    return host.check("lspci -D -d 1b36:000d").stdout.split()[0]
+
+
+def test_3_07_the_list_file_puts_a_device_in_the_definition(host, settings):
+    address = usb_controller(host)
+    # The list file takes the short form of lspci and comments.
+    set_pci_list(host, "# the USB controller", address.removeprefix("0000:"), "")
+    # The nested guest may not start with a device, because the test host is a
+    # virtual machine. The definition must have the device anyway.
+    host.sudo("quarry-guest start", timeout=240)
+    host.sudo(f"{VIRSH} destroy {settings.guest_name}")
+    _, bus, rest = address.split(":")
+    slot, function = rest.split(".")
+    xml = host.check_sudo(f"{VIRSH} dumpxml --inactive {settings.guest_name}").stdout
+    assert f"<address domain='0x0000' bus='0x{bus}' slot='0x{slot}' function='0x{function}'/>" in xml, xml
+    assert "<hostdev mode='subsystem' type='pci' managed='yes'>" in xml, xml
+
+
+def test_3_08_status_shows_the_device(host):
+    address = usb_controller(host)
+    status = host.check_sudo("quarry-guest status").stdout
+    assert f"address {address}, IOMMU group " in status, status
+    assert "in the definition of the guest: yes" in status, status
+
+
+def test_3_09_a_list_without_devices_removes_the_device(host, settings):
+    set_pci_list(host, "# no device")
+    host.check_sudo("quarry-guest start")
+    wait_for_guest(host, settings)
+    xml = host.check_sudo(f"{VIRSH} dumpxml --inactive {settings.guest_name}").stdout
+    assert "<hostdev" not in xml, xml
+    assert "pci devices: none" in host.check_sudo("quarry-guest status").stdout
+    host.check_sudo("quarry-guest stop", timeout=240)
+    assert "state: shut off" in host.check_sudo("quarry-guest status").stdout
 
 
 # Step 4: the firewall of the guest traffic. The test host has the QEMU user
