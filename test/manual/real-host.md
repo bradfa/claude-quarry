@@ -54,6 +54,26 @@ Do this after the Ethernet card for the guest is in the host.
 | 3.1 | `networkctl list` | The onboard card is configured by `10-wired.network`. The added card has no configuration from it | A26 |
 | 3.2 | Bind the added card to `vfio-pci`, then run `networkctl list` | The bound card does not appear, and the onboard card still works | A26 |
 
+## 3a. Passthrough with quarry-guest
+
+Do this after both cards are in the host and the guest exists. The list of
+devices is `/etc/quarry/guest-pci-devices` (see `doc/design/passthrough.md`).
+Do the checks with one card first, and then with both. Replace the addresses
+with the ones that `lspci` shows. On the reference host, the Ethernet card is
+`02:00.0` and the USB card is `03:00.0`.
+
+| # | Check | Expected result | Open point |
+| --- | --- | --- | --- |
+| 3a.1 | `sudo quarry-guest status` with the two addresses in the list file | Each card shows with its description, its own IOMMU group, and `in the definition of the guest: no` or `yes` | |
+| 3a.2 | `sudo quarry-guest start --pci 00:02.0` (the integrated graphics) | An error that says the device is a display controller. The guest does not start | |
+| 3a.3 | `sudo quarry-guest start`, then `lspci -k -s 02:00.0` and `lspci -k -s 03:00.0` on the host | The guest starts. Both cards show `Kernel driver in use: vfio-pci` | A06 |
+| 3a.4 | In the guest, `lspci` and `ip -br link` | Both cards show, and the Ethernet card is a network interface | |
+| 3a.5 | `sudo quarry-guest stop`, then `lspci -k -s 02:00.0` and `lspci -k -s 03:00.0` on the host | The cards have their host drivers again, or no driver. They do not show `vfio-pci`. No error in `dmesg` | A06 |
+| 3a.6 | Repeat checks 3a.3 and 3a.5 at least 20 times, with each card alone and then with both. Run `dmesg -w` in another session | Every start works. No card needs a host reboot. No reset error in `dmesg` | Q2, Q3 |
+| 3a.7 | With the guest running, `free -m` on the host | The memory use shows the guest RAM pinned (no ballooning) | A07 |
+| 3a.8 | With a USB-UART adapter in a port of the USB card, `ls /dev/serial/by-path` in the guest. Unplug it and plug it in again | The adapter shows with the port in the name, and it comes back after the plug | A23 |
+| 3a.9 | `ps -o user,cmd -C qemu-system-x86_64` and `aa-status` on the host | QEMU runs as an unprivileged user, with a profile | A08 |
+
 ## 4. Secure Boot
 
 Run sections 1 and 2 first, with Secure Boot on or off. Then turn Secure Boot on

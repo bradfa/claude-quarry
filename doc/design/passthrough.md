@@ -30,8 +30,8 @@ physical Ethernet card.
    host only, because the added card (8086:10d3) differs from the onboard I217
    (8086:153a).
 4. **Define the `hostdev` entries.** Each card is a `hostdev` of type `pci`,
-   with the domain, bus, slot, and function of the card. No example is tested
-   yet.
+   with the domain, bus, slot, and function of the card. `quarry-guest` makes
+   them (see "Device list" below).
 5. **Fix the guest memory.** VFIO pins all guest RAM, so ballooning and
    overcommit do not work [A07]. Start with 10 GiB of RAM and 6 vCPUs for the
    guest [Q5]. On the reference host, this leaves about 5 GiB and one core for
@@ -66,6 +66,39 @@ Debian 13. The package `qemu-kvm` is not a real package name there. `virtiofsd`
 is not needed, because guests share nothing at first. Add the management user to
 the `libvirt` group. Run `virt-host-validate` to check the host.
 
+## Device list
+
+The host image has a list of the PCI devices that the guest gets, in
+`/etc/quarry/guest-pci-devices`. It has one address for each line, in the form
+of `lspci` (for example `02:00.0`, or `0000:02:00.0`). Empty lines and text after
+`#` do not count. The build setting `GUEST_PCI_DEVICES` (see
+`image/build.conf.example`) fills the file when the image is built. An
+administrator can edit the file on the host later, for example for a new card,
+without a new image.
+
+`sudo quarry-guest create` and `sudo quarry-guest start` read the list, and add
+the devices of their `--pci ADDRESS` options. Each `start` makes the stored
+definition of the guest match the list: it adds a missing `hostdev` entry and
+removes an entry that is not in the list. An entry that stays is not changed.
+Libvirt gives the guest side of a device a PCI address, and a change of that
+address could change the name of the network card in the guest. A `--pci`
+option that only `create` had is therefore gone after the next `start`. Put a
+device that stays in the list file. `sudo quarry-guest status` shows each
+device with its IOMMU group, its driver, and whether it is in the definition.
+
+`create` and `start` stop with an error, and change nothing, in these cases:
+
+- The address has a wrong format, or no device has it.
+- The device is a PCI bridge, a storage controller, or a display controller.
+  The host can need the last two for its disks and its console.
+- The device is the network card of the default route of the host.
+- The device has no IOMMU group, or its group has another device that is not a
+  PCI bridge and is not in the list.
+
+The checks cannot know every use that the host has for a device. For example,
+they do not know which USB controller has the keyboard of the host. Do not put
+the onboard xHCI controller in the list.
+
 ## Reference host measurements
 
 These facts come from measurements on the reference host.
@@ -81,22 +114,23 @@ These facts come from measurements on the reference host.
   region belongs to the integrated graphics (group 0). The LPC group (group 11)
   has a low-memory region. The added Ethernet card has no RMRR.
 - Each onboard device is in its own IOMMU group, except for 00:16.0 with
-  00:16.3, and 00:1f.0 with 00:1f.2 and 00:1f.3. The added Ethernet card is in
-  its own group (group 12). Root ports 00:1c.0 and 00:1c.3 are in their own
-  groups.
+  00:16.3, and 00:1f.0 with 00:1f.2 and 00:1f.3. The added Ethernet card (group 13) and
+  the added USB card (group 14) are each in their own group. The kernel numbers
+  the groups again when a card is added, so a group number is not stable. Root
+  ports 00:1c.0 and 00:1c.3 are in their own groups.
 - All external USB devices are on the onboard xHCI controller. Both EHCI buses
   have only empty internal hubs. A guest that owns the onboard xHCI controller
   would remove every external USB port from the host.
 
 For this reason, the plan keeps the onboard xHCI controller on the host and adds
-a PCIe USB xHCI card for the guest. The slot behind 00:1c.0 (bus 01) is empty.
-The new card should appear there, in its own group [A04, Q2].
+a PCIe USB xHCI card for the guest. The card is installed. It appears as
+03:00.0, in its own group.
 
 | Device | Location | Goes to | Purpose |
 | --- | --- | --- | --- |
 | Onboard Intel I217-LM Ethernet (`eno1`, 8086:153a) | 00:19.0, group 5 | Host | Host uplink on the office LAN |
-| Added Intel 82574L Ethernet card (`enp2s0`, 8086:10d3) | 02:00.0, group 12 | Guest | Board network: DHCP, TFTP, NFS |
-| Added PCIe USB xHCI card (ordered, not installed) | To be checked | Guest | USB-UART, SD mux, USB product, hot-plug |
+| Added Intel 82574L Ethernet card (`enp2s0`, 8086:10d3) | 02:00.0, group 13 | Guest | Board network: DHCP, TFTP, NFS |
+| Added PCIe USB xHCI card (VIA VL805, installed) | 03:00.0, group 14 | Guest | USB-UART, SD mux, USB product, hot-plug |
 | Onboard xHCI controller | 00:14.0, group 3 | Host | Host keyboard and rescue input |
 | Realtek USB Wi-Fi adapter (`rtl8192cu`) | On the onboard xHCI | Host | Current uplink. It goes away when `eno1` is cabled |
 

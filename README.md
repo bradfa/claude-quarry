@@ -224,8 +224,15 @@ The checks for each step are in `test/manual/real-host.md` and
    The script prints the path of the image on the host, and the commands for
    the next step.
 
-6. On the host (`ssh quarry-host`), create and start the guest. Use the path
-   that step 5 printed:
+6. On the host (`ssh quarry-host`), find the PCI addresses of the two cards for
+   the guest with `lspci`, for example `02:00.0` (Ethernet) and `03:00.0` (USB
+   controller). Put them in `/etc/quarry/guest-pci-devices`, one for each
+   line. Or set `GUEST_PCI_DEVICES` in `image/build.conf` before you build the
+   host image. The guest then gets the cards at each start, and a new card
+   needs only an edit of the file. `sudo quarry-guest status` shows the
+   devices. See `doc/design/passthrough.md` for the checks that the command
+   makes.
+7. On the host, create and start the guest. Use the path that step 5 printed:
 
    ```
    sudo quarry-guest create --base /var/lib/libvirt/images/guest-<stamp>.img
@@ -233,13 +240,13 @@ The checks for each step are in `test/manual/real-host.md` and
    sudo quarry-guest status
    ```
 
-7. On your daily machine, log in to the guest as the Claude account:
+8. On your daily machine, log in to the guest as the Claude account:
 
    ```
    ssh quarry-guest
    ```
 
-8. In the guest, start `tmux`, then `claude`, and run `/login`.
+9. In the guest, start `tmux`, then `claude`, and run `/login`.
 
 ### Replace the guest image
 
