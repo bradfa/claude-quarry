@@ -1,0 +1,24 @@
+# The board network, on the passthrough Ethernet card (see
+# doc/design/network.md). The card is the only wired NIC that is not virtio: the
+# uplink is a virtio NIC (10-wired.network). The card has a different name on
+# each board, so the match uses the driver and not the name. This file comes
+# before 10-wired.network, so the card never gets DHCP from it.
+#
+# The guest runs the DHCP server on this network, so the address is static. The
+# link has no gateway, no router advertisement, and no link-local address. The
+# address stays without a cable, so the servers can bind to it at boot.
+[Match]
+Type=ether
+Name=en*
+Driver=!virtio_net
+
+[Link]
+RequiredForOnline=no
+
+[Network]
+Address=10.250.1.1/24
+DHCP=no
+IPv6AcceptRA=no
+LinkLocalAddressing=no
+ConfigureWithoutCarrier=yes
+IgnoreCarrierLoss=yes

@@ -17,6 +17,15 @@ tests run in a virtual machine only, and nothing has run on a real host.
     directly to the board or to a dedicated switch. Its addresses are
     `10.250.1.0/24`, and the guest is `10.250.1.1`. The auto mode entries in
     the managed settings name this network (see `claude-code.md`).
+- The guest image configures the two interfaces by driver, because the names
+  of the interfaces depend on the PCI slots. The virtio interface gets its
+  address with DHCP (`10-wired.network`). Each other wired interface is a
+  passthrough card. It gets the static address `10.250.1.1/24` from
+  `05-board.network`, with no gateway, no router advertisement, and no
+  link-local address. The address stays without a cable, so that the DHCP and
+  TFTP servers can bind to it at boot. A guest image that runs on a machine with
+  no virtio interface is not a supported setup. The image tests use a second
+  virtual card (`e1000e`) in place of the passthrough card.
 - Never cable the board network to the office LAN or to any uplink.
 - The guest runs a DHCP server on the board network. The host has no address on
   it.
