@@ -57,8 +57,11 @@ def guest_a(make_vm, guest_image, work_dir):
     machine = make_guest(make_vm, guest_image, "guest-a", data_disk)
     machine.data_disk = data_disk
     # The second NIC stands in for the passthrough Ethernet card: it is not a
-    # virtio NIC, and it must get the address of the board network.
-    machine.extra_args += ["-nic", "user,model=e1000e"]
+    # virtio NIC, and it must get the address of the board network. The USB
+    # controller stands in for the passthrough controller: its root hubs are USB
+    # hubs for the tests of the hub rule. The tablet is a USB device that is not
+    # a hub.
+    machine.extra_args += ["-nic", "user,model=e1000e", "-device", "qemu-xhci", "-device", "usb-tablet"]
     with machine.running():
         yield machine
 
@@ -184,11 +187,12 @@ def test_4_01_both_accounts_log_in(guest_a, settings):
     assert check_as_claude(guest_a, settings, "id -un").stdout.strip() == settings.claude_user
 
 
-def test_4_02_claude_is_in_the_kvm_group_only(guest_a, settings):
-    # The kvm group gives /dev/kvm (see test 8.5). No other group is allowed,
+def test_4_02_claude_is_in_the_kvm_and_plugdev_groups_only(guest_a, settings):
+    # The kvm group gives /dev/kvm (see test 8.5), and the plugdev group gives
+    # write access to the USB hubs (see step 8b). No other group is allowed,
     # especially not sudo and disk.
     groups = check_as_claude(guest_a, settings, "id -Gn").stdout.split()
-    assert sorted(groups) == sorted([settings.claude_user, "kvm"]), groups
+    assert sorted(groups) == sorted([settings.claude_user, "kvm", "plugdev"]), groups
 
 
 def test_4_03_admin_is_in_sudo_group(guest_a, settings):
@@ -736,6 +740,32 @@ def test_8a_11_second_setup_run_changes_nothing(forge):
     forge.check_sudo("systemctl restart quarry-forgejo-setup.service", timeout=120)
     assert forge.check("systemctl is-active quarry-forgejo-setup.service").stdout.strip() == "active"
     assert forge_state(forge) == before
+
+
+# Step 8b: the power control of USB hubs. The test machine has a virtual USB
+# controller, and its root hubs stand in for the hubs on the passthrough card.
+# The test cannot switch the power of a port: a root hub of QEMU has no
+# switching.
+
+def test_8b_01_hub_devices_belong_to_plugdev(guest_a):
+    # The first bus is the USB 2.0 side of the virtual controller.
+    assert guest_a.check("stat -c '%G %a' /dev/bus/usb/001/001").stdout.split() == ["plugdev", "660"]
+
+
+def test_8b_02_claude_can_use_a_hub(guest_a, settings):
+    # A hub that the account cannot open does not show in the output.
+    result = check_as_claude(guest_a, settings, "uhubctl")
+    assert "Current status for hub" in result.stdout, result.stdout
+
+
+def test_8b_03_other_usb_devices_stay_closed(guest_a, settings):
+    # The rule is for hubs only. The virtual tablet (0627:0001) is not a hub, so
+    # its node keeps the group and the mode of udev: no write access for the
+    # Claude account.
+    node = guest_a.check(r"lsusb -d 0627:0001 | sed -E 's|Bus ([0-9]+) Device ([0-9]+).*|/dev/bus/usb/\1/\2|'").stdout.strip()
+    assert node.startswith("/dev/bus/usb/"), node
+    assert guest_a.check(f"stat -c %G {node}").stdout.strip() == "root"
+    assert check_as_claude(guest_a, settings, f"test ! -w {node}").returncode == 0
 
 
 # Step 9: reboot of the first machine
