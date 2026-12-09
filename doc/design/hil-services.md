@@ -15,6 +15,14 @@ used.
 - Use udev rules that match vendor and product IDs. Use the
   `/dev/serial/by-path` names, which should include the physical port [A23].
 - No serial-over-network bridge is needed.
+- `uhubctl` switches the power of the ports of a USB hub, for example to power
+  cycle a device. The Claude account can do this without root (see
+  `guest-access.md`). Only a hub with per-port power switching works. On the
+  reference host, the hubs on the xHCI card (the VIA Labs hub of the card and
+  the two Genesys Logic hubs of the 7-port hub) show `ppps`. The root hub of the
+  card has one port for the USB 2.0 side, and the USB 2.0 devices all hang
+  below the hub of the card, so a power cycle of a port of the root hub would
+  switch off every USB 2.0 device.
 
 ## Network boot
 

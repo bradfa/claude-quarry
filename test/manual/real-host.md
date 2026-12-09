@@ -73,6 +73,7 @@ with the ones that `lspci` shows. On the reference host, the Ethernet card is
 | 3a.7 | With the guest running, `free -m` on the host | The memory use shows the guest RAM pinned (no ballooning) | A07 |
 | 3a.8 | With a USB-UART adapter in a port of the USB card, `ls /dev/serial/by-path` in the guest. Unplug it and plug it in again | The adapter shows with the port in the name, and it comes back after the plug | A23 |
 | 3a.9 | `ps -o user,cmd -C qemu-system-x86_64` and `aa-status` on the host | QEMU runs as an unprivileged user, with a profile | A08 |
+| 3a.10 | As the Claude account in the guest, `uhubctl`, then `uhubctl -l <hub> -p <port> -a cycle` for a port with a device (the hub and port numbers are in the output of the first command) | The first command lists the hubs with `ppps`. The device goes away and comes back with the second command, and the guest has no permission error | |
 
 ## 4. Secure Boot
 
