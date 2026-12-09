@@ -215,9 +215,10 @@ EOF
 # Make the stored definition of the guest have the hostdev entries of pci_list,
 # and no other PCI hostdev. An entry that stays is not changed, because libvirt
 # gives the guest side of the device a PCI address, and the guest could name
-# its network card differently if that address changed.
-sync_hostdevs() {
-    local current updated='' line block='' address='' inside=0 xml_file re
+# its network card differently if that address changed. The same pass replaces
+# the virtual USB controller of a guest that an older create made with none.
+sync_definition() {
+    local current updated='' line block='' address='' inside=0 in_usb=0 usb_none=0 xml_file re
     local -A present=()
     re="^[[:space:]]*<address domain='0x([0-9a-f]{4})' bus='0x([0-9a-f]{2})' slot='0x([0-9a-f]{2})' function='0x([0-7])'/>\$"
     current=$(virsh_system dumpxml --inactive "$name")
@@ -240,11 +241,26 @@ sync_hostdevs() {
             inside=1
             block=$line$'\n'
             address=
+        elif ((in_usb)); then
+            # A line of the virtual USB controller that is dropped.
+            if [[ $line == *'</controller>'* ]]; then
+                in_usb=0
+            fi
+        elif [[ $line == *"<controller type='usb'"* ]]; then
+            if [[ $line == *"model='none'"* ]]; then
+                usb_none=1
+                updated+=$line$'\n'
+            elif [[ $line != *'/>' ]]; then
+                in_usb=1
+            fi
         else
             if [[ $line == *'</devices>'* ]]; then
                 for address in "${pci_list[@]}"; do
                     [[ -n ${present[$address]:-} ]] || updated+=$(hostdev_xml "$address")$'\n'
                 done
+                if ((usb_none == 0)); then
+                    updated+="    <controller type='usb' model='none'/>"$'\n'
+                fi
             fi
             updated+=$line$'\n'
         fi
@@ -310,7 +326,10 @@ domain_xml() {
     # The firmware selection and the enrolled keys give the Secure Boot that
     # the guest image needs: the guest boots through the signed shim. SMM must
     # be on for the Secure Boot firmware. host-passthrough gives the guest the
-    # CPU features of the host, and with them nested virtualization.
+    # CPU features of the host, and with them nested virtualization. Libvirt
+    # adds a virtual USB controller when the XML has none. The guest has its USB
+    # controller from the host (passthrough), and the second controller would
+    # only make the bus numbers and the by-path names less clear.
     cat <<EOF
 <domain type='kvm'>
   <name>$name</name>
@@ -363,6 +382,7 @@ domain_xml() {
     <rng model='virtio'>
       <backend model='random'>/dev/urandom</backend>
     </rng>
+    <controller type='usb' model='none'/>
     <memballoon model='none'/>
 ${hostdevs}  </devices>
 </domain>
@@ -431,7 +451,7 @@ cmd_start() {
     if [[ $(domain_state) == "shut off" ]]; then
         collect_pci "${extra_pci[@]}"
         check_pci_devices
-        sync_hostdevs
+        sync_definition
     fi
     virsh_system start "$name" >/dev/null
 }
