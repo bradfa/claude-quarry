@@ -759,6 +759,24 @@ def test_8b_02_claude_can_use_a_hub(guest_a, settings):
     assert "Current status for hub" in result.stdout, result.stdout
 
 
+def test_8b_02a_hub_rules_file_is_valid(guest_a):
+    guest_a.check("udevadm verify /etc/udev/rules.d/60-quarry-usb-hub.rules")
+
+
+def test_8b_02b_port_switch_files_belong_to_plugdev(guest_a, settings):
+    # Kernel 6.0 and later: uhubctl writes the file "disable" of a port. The
+    # ports of a hub are below the interface of the hub driver. A virtual root
+    # hub has the files only when the kernel finds that its ports can switch
+    # power, so the test skips when there is none. The real hubs are in check
+    # 3a.10 of test/manual/real-host.md.
+    files = guest_a.check("ls /sys/bus/usb/devices/1-0:1.0/*-port*/disable 2>/dev/null; true").stdout.split()
+    if not files:
+        pytest.skip("the virtual hub has no port that switches power")
+    for file in files:
+        assert guest_a.check(f"stat -c '%G %a' {file}").stdout.split() == ["plugdev", "660"], file
+        assert check_as_claude(guest_a, settings, f"test -w {file}").returncode == 0
+
+
 def test_8b_03_other_usb_devices_stay_closed(guest_a, settings):
     # The rule is for hubs only. The virtual tablet (0627:0001) is not a hub, so
     # its node keeps the group and the mode of udev: no write access for the
