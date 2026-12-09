@@ -1,0 +1,7 @@
+# Give the plugdev group write access to USB hubs, including the root hubs. The
+# Claude account is in this group. It has no root, and uhubctl needs write
+# access to the device node of a hub to switch the power of a port (see
+# doc/design/guest-access.md). The rule matches every hub, because the hubs
+# change with the test setup. Only the hubs of the guest match: the guest owns
+# the USB controller of the passthrough card, and the host keeps its own.
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{bDeviceClass}=="09", GROUP="plugdev", MODE="0660"

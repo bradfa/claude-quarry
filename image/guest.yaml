@@ -198,16 +198,18 @@ actions:
 
   # Both accounts use the same key. Root owns the key files, so the Claude
   # account cannot add a key to its own account (see
-  # doc/design/guest-access.md). The Claude account is in the kvm group only:
-  # no sudo, no disk. The group gives /dev/kvm, so that a test or a Yocto
-  # runqemu run in the guest uses hardware acceleration.
+  # doc/design/guest-access.md). The Claude account is in the kvm and plugdev
+  # groups only: no sudo, no disk. The kvm group gives /dev/kvm, so that a test
+  # or a Yocto runqemu run in the guest uses hardware acceleration. The plugdev
+  # group gives write access to the USB hubs (overlays/guest/etc/udev/rules.d),
+  # so that uhubctl switches the power of hub ports.
   - action: run
     description: Create the Claude and administrator users and lock root
     chroot: true
     command: |
       set -e
       echo "Creating user {{ $claude_user }}"
-      useradd --create-home --shell /bin/bash --groups kvm '{{ $claude_user }}'
+      useradd --create-home --shell /bin/bash --groups kvm,plugdev '{{ $claude_user }}'
       echo "Creating user {{ $admin_user }}"
       useradd --create-home --shell /bin/bash --groups sudo '{{ $admin_user }}'
       chmod -v 0700 '/home/{{ $claude_user }}' '/home/{{ $admin_user }}'
