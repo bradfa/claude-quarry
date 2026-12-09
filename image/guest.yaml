@@ -155,11 +155,15 @@ actions:
       - automake
       - bash-completion
       - cmake
+      - ethtool
       - glab
       - golang
       - htop
       - libssl-dev
       - libtool
+      - pciutils
+      - uhubctl
+      - usbutils
       - vim
       - yq
       - zlib1g-dev
