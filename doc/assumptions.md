@@ -19,7 +19,6 @@ The git history keeps the deleted rows.
 | A02 | A member of the `libvirt` group has close to root access on the host. | passthrough | Read the libvirt documentation for the system daemon. Test what a group member can do. |
 | A03 | On the reference host, the first DMAR unit (`dmar0`) serves only the integrated graphics, and its pass-through bit is clear. | passthrough | Read `/sys/class/iommu/dmar0/devices` and the DMAR lines in `dmesg`. |
 | A05 | The libvirt packages load the `vfio` modules. | passthrough | Run `lsmod` after the libvirt install. |
-| A06 | A libvirt `hostdev` with `managed='yes'` detaches the card from the host driver at guest start and attaches it again at stop. | passthrough | Run start and stop cycles (rollout stage 5). |
 | A07 | VFIO pins all guest RAM, so ballooning and overcommit do not work. | passthrough | Check the host memory use of a running guest. |
 | A08 | On Debian, QEMU runs as an unprivileged user with a security profile. | passthrough | Check the process owner and `aa-status`. |
 | A10 | oe-core ships `scripts/sstate-cache-management.sh`. | guest-storage | Look in an oe-core tree. |
@@ -52,8 +51,6 @@ The git history keeps the deleted rows.
 
 | ID | Question | Topic doc | How to answer |
 | --- | --- | --- | --- |
-| Q2 | Does the PCIe xHCI card (VIA VL805) reset cleanly over many cycles? | passthrough | Run the start and stop cycles. |
-| Q3 | Does the added Ethernet card reset cleanly over many cycles, given that it has no function-level reset? | passthrough | Run the start and stop cycles. |
 | Q4 | Does the `claude_guest` table work beside Tailscale on a real host, and beside `libvirt_network`? The virtual machine tests (step 4 of `test_guest_setup.py`) cover only the second part. | network | On the real host, run `nft list ruleset` and probe the LAN, a tailnet address, and a host service from inside the guest. |
 | Q5 | Is 10 GiB of RAM and 6 vCPUs right for the guest, and how long do real builds take on the spinning disk? | passthrough | Time real builds. |
 | Q6 | Does the real firmware of the host boot the host image and the installer through the removable-media path? The OVMF firmware of the virtual machine does. | host-baseline | Boot the installer on the real host. |

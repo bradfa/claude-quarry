@@ -21,7 +21,7 @@ physical Ethernet card.
    buy or install it.
 3. **Bind the cards to vfio-pci.** Two methods exist.
    - A libvirt `hostdev` with `managed='yes'` detaches the device from the host
-     driver at guest start and attaches it again at stop [A06].
+     driver at guest start and attaches it again at stop.
    - The second method binds at boot with `vfio-pci.ids`. It needs a softdep so
      that vfio-pci loads before the native driver.
 
@@ -38,9 +38,13 @@ physical Ethernet card.
    the host.
 6. **Test the reset behavior.** A card must reset cleanly when the guest stops.
    The 82574L Ethernet card has no function-level reset. Its reset methods are
-   `pm` and `bus`. Run many start and stop cycles with each card [Q2, Q3]. The
-   owner has used the xHCI card model in passthrough on other PCs, but the
-   reference host is new.
+   `pm` and `bus`. On the reference host, 22 start and stop cycles with both
+   cards ran with no failure: the host driver took each card back at each stop,
+   and the kernel log has no reset, AER, VFIO, or IOMMU error. The log shows
+   USB enumeration errors (`error -108`) on the host when a start follows a
+   stop at once, because the host hubs are still enumerating when the
+   controller goes away. Leave a few seconds between a stop and the next
+   start. Run many cycles again after a change of a card or a board.
 7. **Interrupt remapping.** A platform without it needs an unsafe-interrupts
    option. The reference host has interrupt remapping (x2apic mode), so it does
    not need that option.
@@ -144,7 +148,7 @@ a PCIe USB xHCI card for the guest. The card is installed. It appears as
 
 | Risk | Mitigation | Status |
 | --- | --- | --- |
-| A passthrough card fails to reset and needs a host reboot | Many start and stop tests before real use. The 82574L has no function-level reset | To test |
+| A passthrough card fails to reset and needs a host reboot | Many start and stop tests before real use. The 82574L has no function-level reset | 22 cycles with both cards, no failure. Run it again after a hardware change |
 | Hypervisor or IOMMU escape | Keep the host patched. The devices sit behind the IOMMU | Accepted, low |
 | Membership in the `libvirt` group equals near-root access | The owner account already has `sudo`. No libvirt socket in the guest | Accepted |
 
