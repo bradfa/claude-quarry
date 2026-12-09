@@ -256,6 +256,20 @@ def test_3_02_create(host, settings):
     assert label.strip() == "data"
 
 
+USB_CONTROLLER = re.compile(r"<controller type='usb'[^>]*>")
+
+
+def usb_controllers(host, settings):
+    xml = host.check_sudo(f"{VIRSH} dumpxml --inactive {settings.guest_name}").stdout
+    return USB_CONTROLLER.findall(xml)
+
+
+def test_3_02a_guest_has_no_virtual_usb_controller(host, settings):
+    # Libvirt adds a qemu-xhci controller when the XML has none.
+    controllers = usb_controllers(host, settings)
+    assert len(controllers) == 1 and "model='none'" in controllers[0], controllers
+
+
 def test_3_03_create_twice_fails(host):
     result = host.sudo(f"quarry-guest create --base {BASE_DISK}")
     assert result.returncode != 0
@@ -372,8 +386,27 @@ def test_3_09_a_list_without_devices_removes_the_device(host, settings):
     xml = host.check_sudo(f"{VIRSH} dumpxml --inactive {settings.guest_name}").stdout
     assert "<hostdev" not in xml, xml
     assert "pci devices: none" in host.check_sudo("quarry-guest status").stdout
+    # No USB bus: the guest has no virtual USB controller, and no passthrough
+    # controller in this test.
+    assert guest_check(host, settings, settings.claude_user, "ls /sys/bus/usb/devices 2>/dev/null; true").stdout.strip() == ""
     host.check_sudo("quarry-guest stop", timeout=240)
     assert "state: shut off" in host.check_sudo("quarry-guest status").stdout
+
+
+def test_3_10_start_replaces_a_virtual_usb_controller(host, settings):
+    # A guest that an older create made has the controller that libvirt adds.
+    xml = host.check_sudo(f"{VIRSH} dumpxml --inactive {settings.guest_name}").stdout
+    old = USB_CONTROLLER.search(xml).group(0)
+    new = "<controller type='usb' index='0' model='qemu-xhci'/>"
+    host.check(f"printf %s {shlex.quote(xml.replace(old, new))} > /tmp/usb-old.xml")
+    host.check_sudo(f"{VIRSH} define /tmp/usb-old.xml")
+    host.check("rm -f /tmp/usb-old.xml")
+    controllers = usb_controllers(host, settings)
+    assert "model='qemu-xhci'" in controllers[0], controllers
+    host.check_sudo("quarry-guest start")
+    host.check_sudo(f"{VIRSH} destroy {settings.guest_name}")
+    controllers = usb_controllers(host, settings)
+    assert len(controllers) == 1 and "model='none'" in controllers[0], controllers
 
 
 # Step 4: the firewall of the guest traffic. The test host has the QEMU user
