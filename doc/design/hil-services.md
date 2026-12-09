@@ -17,7 +17,10 @@ used.
 - No serial-over-network bridge is needed.
 - `uhubctl` switches the power of the ports of a USB hub, for example to power
   cycle a device. The Claude account can do this without root (see
-  `guest-access.md`). Only a hub with per-port power switching works. On the
+  `guest-access.md`). On a USB 3.0 hub, one command switches the port of the
+  USB 3.0 half and of the USB 2.0 half together (seen on the reference host:
+  `uhubctl -l 4-2 -p 3 -a cycle` also switched `3-1.2` port 3). Only a hub with
+  per-port power switching works. On the
   reference host, the hubs on the xHCI card (the VIA Labs hub of the card and
   the two Genesys Logic hubs of the 7-port hub) show `ppps`. The root hub of the
   card has one port for the USB 2.0 side, and the USB 2.0 devices all hang
