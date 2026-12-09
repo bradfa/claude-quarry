@@ -5,3 +5,11 @@
 # change with the test setup. Only the hubs of the guest match: the guest owns
 # the USB controller of the passthrough card, and the host keeps its own.
 SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{bDeviceClass}=="09", GROUP="plugdev", MODE="0660"
+
+# Kernel 6.0 and later have a standard switch for each port: the file "disable"
+# in the directory of the port, which is below the hub interface. uhubctl uses
+# it first. Without write access to it, uhubctl falls back to libusb, and then
+# a powered-off device keeps its device files, and some drivers switch the
+# power on again after a few seconds. The files are root-only by default, so the
+# rule runs when the hub driver binds (and at the first scan after the boot).
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_interface", DRIVER=="hub", ACTION=="add|bind|change", RUN+="/bin/sh -c 'chgrp -f plugdev $sys$devpath/*-port*/disable; chmod -f 0660 $sys$devpath/*-port*/disable; true'"
