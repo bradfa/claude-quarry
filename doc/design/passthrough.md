@@ -99,6 +99,12 @@ The checks cannot know every use that the host has for a device. For example,
 they do not know which USB controller has the keyboard of the host. Do not put
 the onboard xHCI controller in the list.
 
+The guest has no virtual USB controller (`<controller type='usb'
+model='none'/>`). Libvirt adds a `qemu-xhci` controller when the definition has
+none. The guest does not need it, and it adds two USB buses that make the bus
+numbers and the `by-path` names less clear. `start` replaces the controller of a
+guest that an older `create` made.
+
 ## Reference host measurements
 
 These facts come from measurements on the reference host.
