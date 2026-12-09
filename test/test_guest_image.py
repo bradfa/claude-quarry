@@ -753,8 +753,9 @@ def test_8b_01_hub_devices_belong_to_plugdev(guest_a):
 
 
 def test_8b_02_claude_can_use_a_hub(guest_a, settings):
-    # A hub that the account cannot open does not show in the output.
-    result = check_as_claude(guest_a, settings, "uhubctl")
+    # /usr/sbin is not in the PATH of a normal user, so give the full path. A
+    # hub that the account cannot open does not show in the output.
+    result = check_as_claude(guest_a, settings, "/usr/sbin/uhubctl")
     assert "Current status for hub" in result.stdout, result.stdout
 
 
